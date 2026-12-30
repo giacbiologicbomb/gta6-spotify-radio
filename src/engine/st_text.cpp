@@ -222,6 +222,19 @@ u32 Joaat(const char* s) {
     return h + (h << 15);
 }
 
+namespace {
+// DetourInstall on the game's prologue, or chained onto the jmp rel32 another layer already put there.
+bool HookOrChain(uptr* at, uptr site, const u8* prologue, std::size_t n, const void* hook, std::atomic<uptr>* orig,
+                 Detour* d, std::string* why) {
+    u8 cur[5] = {};
+    if (ReadMem(site, cur, sizeof(cur)) && cur[0] == 0xE9) {
+        Log("text: chaining onto the hook already at %llx", static_cast<unsigned long long>(site));
+        return DetourInstall(at, site, cur, sizeof(cur), hook, orig, d, why);
+    }
+    return DetourInstall(at, site, prologue, n, hook, orig, d, why);
+}
+}  // namespace
+
 bool TextInstall(uptr image, uptr clone) {
     std::lock_guard<std::mutex> lock(g_mu);
     if (g_hooksOn.load()) return true;
@@ -258,7 +271,7 @@ bool TextInstall(uptr image, uptr clone) {
     uptr at = page;
     std::string why;
     // the lookup first: our keys must resolve before the helpers hand them out
-    if (!DetourInstall(&at, image + FN_TEXT_RESOLVE, PRO_RESOLVE, sizeof(PRO_RESOLVE),
+    if (!HookOrChain(&at, image + FN_TEXT_RESOLVE, PRO_RESOLVE, sizeof(PRO_RESOLVE),
                        reinterpret_cast<const void*>(&ResolveHook), &g_origResolve, &g_det[0], &why)) {
         Log("text: text lookup (image+%llx) not hooked: %s; no song text, own-key name off",
             static_cast<unsigned long long>(FN_TEXT_RESOLVE), why.c_str());
@@ -266,11 +279,11 @@ bool TextInstall(uptr image, uptr clone) {
     }
     g_hooksOn.store(true);
     bool songs = true;
-    if (!DetourInstall(&at, image + FN_TITLE_KEY, PRO_KEY, sizeof(PRO_KEY), reinterpret_cast<const void*>(&TitleKeyHook),
+    if (!HookOrChain(&at, image + FN_TITLE_KEY, PRO_KEY, sizeof(PRO_KEY), reinterpret_cast<const void*>(&TitleKeyHook),
                        &g_origTitle, &g_det[1], &why)) {
         Log("text: title key helper not hooked: %s; no song text", why.c_str());
         songs = false;
-    } else if (!DetourInstall(&at, image + FN_ARTIST_KEY, PRO_KEY, sizeof(PRO_KEY),
+    } else if (!HookOrChain(&at, image + FN_ARTIST_KEY, PRO_KEY, sizeof(PRO_KEY),
                               reinterpret_cast<const void*>(&ArtistKeyHook), &g_origArtist, &g_det[2], &why)) {
         Log("text: artist key helper not hooked: %s; no song text", why.c_str());
         DetourRemove(&g_det[1]);

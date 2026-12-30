@@ -113,12 +113,26 @@ bool DetourInstall(uptr* at, uptr site, const u8* prologue, std::size_t n, const
     // trampoline: the displaced prologue, then jmp [rip+0] back to site+n
     const uptr tramp = *at;
     u8 c[32] = {};
-    std::memcpy(c, prologue, n);
-    std::size_t len = n;
+    // A site another layer already detoured (ViceHook on the text lookup): chain, so our "original" is its jump target.
+    std::size_t len = 0;
+    u64 back = site + n;
+    if (n == 5 && prologue[0] == 0xE9) {
+        int rel32 = 0;
+        std::memcpy(&rel32, prologue + 1, 4);
+        back = site + 5 + static_cast<long long>(rel32);
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (!VirtualQuery(reinterpret_cast<const void*>(back), &mbi, sizeof(mbi)) || mbi.State != MEM_COMMIT ||
+            !(mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))) {
+            if (why) *why = "existing jump leads outside code";
+            return false;
+        }
+    } else {
+        std::memcpy(c, prologue, n);
+        len = n;
+    }
     const u8 jmpAbs[6] = {0xff, 0x25, 0, 0, 0, 0};
     std::memcpy(c + len, jmpAbs, 6);
     len += 6;
-    const u64 back = site + n;
     std::memcpy(c + len, &back, 8);
     len += 8;
     std::memcpy(reinterpret_cast<void*>(tramp), c, len);
