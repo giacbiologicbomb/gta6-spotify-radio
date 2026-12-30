@@ -16,6 +16,7 @@ struct Keys {   // labels for the key hints
 struct Frame {
     bool menuOpen = false;     // the game's radio list shows
     bool selected = false;     // our station is the one tuned
+    bool pad = false;          // the last key came from the pad: show its buttons
     bool realStation = false;  // the station is on the game's wheel (the game draws its tile and name)
     const media::Track* track = nullptr;
     float volume = 0.85f;      // 0..1

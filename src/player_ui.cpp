@@ -9,7 +9,7 @@
 
 // The layout below draws with shadcn-vi only, so shadcn-vi's preview tool can compile it on its own
 // (SR_UI_LAYOUT_ONLY) and render the panel without the game. The game side follows it.
-// Style: the game's radio wheel.
+// Style: the game's menus (map card, pause tabs, button prompts).
 namespace sr::ui::layout {
 
 // Measured on the game's radio list at 16:9, in px of a 1920x1080 screen (origin top left).
@@ -17,7 +17,7 @@ constexpr float kTileX = 0.752f * 1920, kTileTop = 0.035f * 1080, kTileH = 0.098
 constexpr float kCenterX = 960;       // the list's centre line (station name)
 constexpr float kNameY = 0.184f * 1080;
 constexpr float kPanelY = 320;        // 0.296: under the game's SPOTIFY / title / artist lines (they end at ~295)
-constexpr float kPanelW = 460;
+constexpr float kPanelW = 500;
 constexpr sv::Color kSpotify = sv::Rgb(0x1ED760);
 
 constexpr sv::Color White(float a) { return sv::Alpha(0xFFFFFFFFu, a); }
@@ -71,53 +71,56 @@ inline void Name(sv::Ui& ui, const Frame& f) {
                 0xFFFFFFFFu, sv::Align::Center);
 }
 
-// Drawn like the game's own radio wheel: no card, condensed capitals with a hard shadow, square tiles with a white
-// frame, a thin grey slider with a white block, and white key caps.
+// The game's menu language: square plum cards (as on the map), pink for what is active (as the pause tabs), condensed
+// capitals for names and labels, plain sentence case for detail, and "LABEL (button)" prompts.
+constexpr sv::Color kPlum = 0x1F1E2BEBu;
+constexpr sv::Color kPink = 0xF27CA5FFu;
+constexpr sv::Color kInk = 0x17161FFFu;
 constexpr sv::Color kShadow = sv::Alpha(0x000000FFu, 0.75f);
-constexpr sv::Color kCapInk = 0x151515FFu;
+constexpr sv::Type kBody{17, 22, sv::font::Regular}, kDetail{14, 18, sv::font::Regular};
 
-inline void Label(sv::Ui& ui, std::string_view text, float x, float y, sv::Type type, sv::Color color,
-                  sv::Align align = sv::Align::Left) {
-    ui.DrawText(text, x + 2, y + 2, type, kShadow, align);
-    ui.DrawText(text, x, y, type, color, align);
+inline void Caps(sv::Ui& ui, std::string_view text, float x, float y, float scale, sv::Color color,
+                 sv::Align align = sv::Align::Left) {
+    ui.DrawText(text, x, y, GameType(scale), color, align);
 }
 
-// Square artwork with the wheel's white selection frame.
 inline void Artwork(sv::Ui& ui, sv::Rect r, const Art& art) {
-    ui.Shadow(r, 2, 12, 0.35f);
-    ui.FillRect({r.x - 3, r.y - 3, r.w + 6, r.h + 6}, White(0.92f));
     if (art.cover.ok) {
         ui.DrawImage(art.cover, r);
     } else {
-        ui.FillRect(r, 0x1C1C1CFFu);
+        ui.FillRect(r, White(0.08f));
         ui.Icon("music", r, std::round(r.w * 0.42f / 4) * 4, White(0.6f));
     }
 }
 
-// The wheel's station slider: a thin grey line and a small white block.
-inline void Track(sv::Ui& ui, sv::Rect r, float value) {
-    const float v = std::clamp(value, 0.0f, 1.0f), y = std::round(r.CenterY());
-    ui.FillRect({r.x, y - 3, r.w, 6}, White(0.28f));
-    ui.FillRect({r.x, y - 3, std::round(r.w * v), 6}, White(0.60f));
-    const float tx = std::round(r.x + (r.w - 14) * v);
-    ui.FillRect({tx - 2, y - 7, 18, 14}, kShadow);
-    ui.FillRect({tx, y - 5, 14, 10}, White(1));
+inline void Bar(sv::Ui& ui, float x, float y, float w, float value, sv::Color color) {
+    ui.FillRect({x, y, w, 4}, White(0.16f));
+    ui.FillRect({x, y, std::round(w * std::clamp(value, 0.0f, 1.0f)), 4}, color);
 }
 
-inline float CapWidth(sv::Ui& ui, std::string_view key) {
-    return std::max(26.0f, std::round(ui.TextWidth(key, kSmall.Medium()) + 16));
+// One button of a prompt: on the pad a white disc with its mark, on the keyboard a white key.
+struct Button {
+    const char* icon = nullptr;  // pad: a lucide mark
+    std::string_view key;        // keyboard: the key's letter
+    float pulse = 0;
+};
+
+inline float ButtonWidth(sv::Ui& ui, const Button& b) {
+    if (b.icon) return 26;
+    return b.key.empty() ? 0 : std::max(26.0f, std::round(ui.TextWidth(b.key, kDetail.Medium()) + 14));
 }
 
-// A key cap as the game draws "Tab" and "Q": white, rounded, dark letter. `p` 0..1: just pressed.
-inline float Cap(sv::Ui& ui, std::string_view key, float x, float y, float p) {
-    if (key.empty()) return x;
-    const float w = CapWidth(ui, key), k = 2 * std::clamp(p, 0.0f, 1.0f);
-    ui.RoundedRect({x + k, y + k, w - 2 * k, 26 - 2 * k}, 4, p > 0 ? kSpotify : White(0.94f));
-    ui.DrawText(key, x + w / 2, y + 5, kSmall.Medium(), kCapInk, sv::Align::Center);
-    return x + w + 4;
+inline void Glyph(sv::Ui& ui, const Button& b, float x, float y) {
+    const float w = ButtonWidth(ui, b);
+    if (w <= 0) return;
+    ui.RoundedRect({x, y, w, 26}, b.icon ? 13.0f : 5.0f, b.pulse > 0 ? kPink : White(0.95f));
+    if (b.icon)
+        ui.Icon(b.icon, {x, y, w, 26}, 16, kInk);
+    else
+        ui.DrawText(b.key, x + w / 2, y + 4, kDetail.Medium(), kInk, sv::Align::Center);
 }
 
-inline float PanelHeight(const media::Track& t) { return 96 + (t.durationMs > 0 ? 44 : 0) + 26 + 22 + 24 + 28; }
+inline float PanelHeight(const media::Track& t) { return 136 + (t.durationMs > 0 ? 46 : 0) + 58; }
 
 // The player under the game's station lines. `a` 0..1 fades it in and lifts it into place.
 inline sv::Rect Panel(sv::Ui& ui, const Frame& f, const Keys& keys, float a, std::uint64_t nowMs, const Art& art,
@@ -127,75 +130,88 @@ inline sv::Rect Panel(sv::Ui& ui, const Frame& f, const Keys& keys, float a, std
     sv::ScopedOpacity fade(ui, a);
     const auto& P = m.pulse;
     auto pulse = [&](Control c) { return P[static_cast<int>(c)]; };
+    ui.FillRect(box, kPlum);
+    const float left = box.x + 20, right = box.Right() - 20;
 
-    // Cover, then title / artist / album in the game's capitals.
-    Artwork(ui, {box.x + 3, box.y + 3, 90, 90}, art);
-    const float tx = box.x + 112, tw = box.Right() - tx;
-    const sv::Type big = GameType(0.50f), mid = GameType(0.40f), fine = GameType(0.32f);
-    Label(ui, ui.Truncate(t.title.empty() ? std::string("NOT PLAYING") : Upper(t.title), tw, big), tx, box.y + 6, big,
-          White(1));
-    Label(ui, ui.Truncate(Upper(t.artist), tw, mid), tx, box.y + 42, mid, White(0.85f));
-    Label(ui, ui.Truncate(Upper(t.album), tw, fine), tx, box.y + 70, fine, White(0.55f));
-    float y = box.y + 96 + 18;
+    Artwork(ui, {left, box.y + 20, 96, 96}, art);
+    const float tx = left + 114, tw = right - tx;
+    const sv::Type big = GameType(0.48f);
+    ui.DrawText(ui.Truncate(t.title.empty() ? std::string("NOT PLAYING") : Upper(t.title), tw, big), tx, box.y + 22, big,
+                White(1));
+    ui.DrawText(ui.Truncate(t.artist, tw, kBody), tx, box.y + 62, kBody, White(0.90f));
+    ui.DrawText(ui.Truncate(t.album, tw, kDetail), tx, box.y + 92, kDetail, White(0.55f));
+    float y = box.y + 136;
 
     if (t.durationMs > 0) {
         const std::int64_t pos = t.PositionNow(nowMs);
-        const sv::Type time = GameType(0.32f);
-        Label(ui, Time(pos), box.x, y, time, White(0.9f));
-        Label(ui, "-" + Time(t.durationMs - pos), box.Right(), y, time, White(0.9f), sv::Align::Right);
-        Track(ui, {box.x + 54, y, box.w - 112, 20}, static_cast<float>(pos) / static_cast<float>(t.durationMs));
-        y += 44;
+        Bar(ui, left, y, right - left, static_cast<float>(pos) / static_cast<float>(t.durationMs), kPink);
+        Caps(ui, Time(pos), left, y + 14, 0.28f, White(0.65f));
+        Caps(ui, "-" + Time(t.durationMs - pos), right, y + 14, 0.28f, White(0.65f), sv::Align::Right);
+        y += 46;
     }
 
-    // Key caps with their action; always there, so the panel needs no icons.
-    struct Item {
-        std::string_view k1, k2;
-        const char* label;
-        float p1, p2;
-        sv::Color color;
+    // Volume on the left, shuffle and repeat as tabs on the right: pink and underlined when on.
+    Caps(ui, "VOLUME", left, y + 6, 0.28f, White(0.65f));
+    Bar(ui, left + 72, y + 14, 150, f.volume, White(0.92f));
+    float x = right;
+    auto tab = [&](const char* label, bool on, bool usable) {
+        const sv::Type type = GameType(0.30f);
+        const float w = ui.TextWidth(label, type);
+        x -= w;
+        ui.DrawText(label, x, y + 4, type, !usable ? White(0.25f) : on ? kPink : White(0.65f));
+        if (on && usable) ui.FillRect({x, y + 32, w, 3}, kPink);
+        x -= 20;
     };
-    auto state = [](bool on, bool usable) { return !usable ? White(0.30f) : on ? kSpotify : White(0.90f); };
-    const Item items[] = {
-        {keys.prev, keys.next, "SKIP", pulse(Control::Previous), pulse(Control::Next), White(0.90f)},
-        {keys.playPause, {}, t.playing ? "PAUSE" : "PLAY", pulse(Control::PlayPause), 0, White(0.90f)},
-        {keys.shuffle, {}, "SHUFFLE", pulse(Control::Shuffle), 0, state(t.shuffle, t.canShuffle)},
-        {keys.repeat, {}, t.repeat == 1 ? "REPEAT 1" : "REPEAT", pulse(Control::Repeat), 0,
-         state(t.repeat != 0, t.canRepeat)}};
-    const sv::Type label = GameType(0.32f);
-    float w = -18;
-    for (const Item& i : items)
-        w += (i.k1.empty() ? 0 : CapWidth(ui, i.k1) + 4) + (i.k2.empty() ? 0 : CapWidth(ui, i.k2) + 4) +
-             ui.TextWidth(i.label, label) + 2 + 18;
-    float x = std::round(box.CenterX() - w / 2);
-    for (const Item& i : items) {
-        x = Cap(ui, i.k1, x, y, i.p1);
-        x = Cap(ui, i.k2, x, y, i.p2) + 2;
-        Label(ui, i.label, x, y + 3, label, i.color);
-        x += ui.TextWidth(i.label, label) + 18;
-    }
-    y += 26 + 22;
+    tab(t.repeat == 1 ? "REPEAT 1" : "REPEAT", t.repeat != 0, t.canRepeat);
+    tab("SHUFFLE", t.shuffle, t.canShuffle);
 
-    // Volume: the same slider between its two keys.
-    float vx = Cap(ui, keys.volDown, box.x + 70, y - 3, pulse(Control::VolumeDown));
-    Cap(ui, keys.volUp, box.Right() - 70 - CapWidth(ui, keys.volUp), y - 3, pulse(Control::VolumeUp));
-    Track(ui, {vx + 8, y, box.Right() - 70 - CapWidth(ui, keys.volUp) - vx - 20, 20}, f.volume);
-    Label(ui, "D-PAD: SKIP AND VOLUME     CROSS: PLAY / PAUSE", box.CenterX(), y + 28, GameType(0.30f), White(0.70f),
-          sv::Align::Center);
+    // Prompts under the card, right-aligned as in the game's menus.
+    struct Prompt {
+        const char* label;
+        Button one, two;
+    };
+    const char* play = t.playing ? "PAUSE" : "PLAY";
+    const Prompt prompts[] = {
+        {"SKIP", {f.pad ? "chevron-left" : nullptr, keys.prev, pulse(Control::Previous)},
+         {f.pad ? "chevron-right" : nullptr, keys.next, pulse(Control::Next)}},
+        {"VOLUME", {f.pad ? "chevron-down" : nullptr, keys.volDown, pulse(Control::VolumeDown)},
+         {f.pad ? "chevron-up" : nullptr, keys.volUp, pulse(Control::VolumeUp)}},
+        {play, {f.pad ? "x" : nullptr, keys.playPause, pulse(Control::PlayPause)}, {}}};
+    const float py = box.Bottom() + 12;
+    float px = box.Right();
+    for (int i = 2; i >= 0; --i) {
+        const Prompt& p = prompts[i];
+        for (const Button* b : {&p.two, &p.one}) {
+            const float w = ButtonWidth(ui, *b);
+            if (w <= 0) continue;
+            px -= w;
+            Glyph(ui, *b, px, py);
+            px -= 4;
+        }
+        px -= 4;
+        const sv::Type type = GameType(0.32f);
+        px -= ui.TextWidth(p.label, type);
+        ui.DrawText(p.label, px + 2, py + 2, type, kShadow);
+        ui.DrawText(p.label, px, py, type, White(1));
+        px -= 22;
+    }
     return box;
 }
 
-// The banner, top right: cover, title and artist in the same style. Slides down and fades.
+// The banner, top right: the same card with a pink edge. Slides down and fades.
 inline sv::Rect Toast(sv::Ui& ui, const media::Track& t, float presence, const Art& art) {
     if (presence <= 0) return {};
-    constexpr float w = 380, h = 76, margin = 28;
+    constexpr float w = 400, h = 96, margin = 28;
     const sv::Rect r{1920 - margin - w, std::round(margin - (1 - presence) * 28), w, h};
     sv::ScopedOpacity fade(ui, presence);
-    ui.FillRect(r, sv::Alpha(0x000000FFu, 0.55f));
-    Artwork(ui, {r.x + 11, r.y + 11, 54, 54}, art);
-    const float tx = r.x + 80, tw = r.w - 92;
-    const sv::Type title = GameType(0.40f), artist = GameType(0.34f);
-    Label(ui, ui.Truncate(Upper(t.title), tw, title), tx, r.y + 12, title, White(1));
-    Label(ui, ui.Truncate(Upper(t.artist), tw, artist), tx, r.y + 42, artist, White(0.75f));
+    ui.FillRect(r, kPlum);
+    ui.FillRect({r.x, r.y, 4, r.h}, kPink);
+    Artwork(ui, {r.x + 18, r.y + 14, 68, 68}, art);
+    const float tx = r.x + 100, tw = r.w - 112;
+    const sv::Type title = GameType(0.38f);
+    Caps(ui, "NOW PLAYING", tx, r.y + 9, 0.26f, kPink);
+    ui.DrawText(ui.Truncate(Upper(t.title), tw, title), tx, r.y + 34, title, White(1));
+    ui.DrawText(ui.Truncate(t.artist, tw, kDetail), tx, r.y + 68, kDetail, White(0.75f));
     return r;
 }
 
