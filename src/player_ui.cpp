@@ -225,6 +225,8 @@ inline sv::Rect Toast(sv::Ui& ui, const media::Track& t, float presence, const A
 #include <atomic>
 #include <chrono>
 #include <thread>
+#include <unordered_map>
+#include <vector>
 
 #include <shadcn_vi/backend_shvi.hpp>
 #include <shadcn_vi/text_dwrite.hpp>
@@ -236,7 +238,208 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-sv::ShviBackend g_backend;
+// Under ViceHook's ScriptHook VI host, shvi::draw_image works (alpha only, no RGB tint) while UI_DRAW_RECT and
+// UI_DRAW_TEXT are unbound no-ops. Resolve ViceHook's own Direct2D overlay exports when ViceHook.dll is loaded,
+// and fall back to sv::ShviBackend when running under genuine ScriptHook VI.
+class HostBackend final : public sv::Backend {
+public:
+    void InitHost() {
+        if (inited_) return;
+        inited_ = true;
+        HMODULE vh = GetModuleHandleW(L"ViceHook.dll");
+        if (vh) {
+            drawRect_ = reinterpret_cast<DrawRectFn>(GetProcAddress(vh, "drawRect"));
+            drawText_ = reinterpret_cast<DrawTextFn>(GetProcAddress(vh, "drawText"));
+            drawTextFont_ = reinterpret_cast<DrawTextFontFn>(GetProcAddress(vh, "drawTextFont"));
+            createFont_ = reinterpret_cast<CreateFontFn>(GetProcAddress(vh, "createFont"));
+            getTextWidthFont_ = reinterpret_cast<GetTextWidthFontFn>(GetProcAddress(vh, "getTextWidthFont"));
+            createTexture_ = reinterpret_cast<CreateTextureFn>(GetProcAddress(vh, "createTexture"));
+            createTextureFromPixels_ =
+                reinterpret_cast<CreateTextureFromPixelsFn>(GetProcAddress(vh, "createTextureFromPixels"));
+            drawImage_ = reinterpret_cast<DrawImageFn>(GetProcAddress(vh, "drawImage"));
+            if (drawRect_ && drawText_ && createTexture_ && drawImage_) {
+                vhReady_ = true;
+                if (createFont_) {
+                    vhFonts_[0] = createFont_("Segoe UI", 400, FALSE);
+                    vhFonts_[1] = createFont_("Segoe UI", 700, FALSE);
+                    vhFonts_[2] = createFont_("Bahnschrift", 400, FALSE);
+                }
+            }
+        }
+        if (const shvi_api* a = ::shvi::api(); a && a->log) {
+            char msg[160];
+            if (vhReady_) {
+                std::snprintf(msg, sizeof(msg),
+                              "spotify-radio: ui: ViceHook overlay active (fonts %d/%d/%d, pixels %d)", vhFonts_[0],
+                              vhFonts_[1], vhFonts_[2], createTextureFromPixels_ ? 1 : 0);
+            } else {
+                std::snprintf(msg, sizeof(msg), "spotify-radio: ui: ScriptHook VI draw backend active");
+            }
+            a->log(msg);
+        }
+    }
+
+    void Rect(float x, float y, float w, float h, sv::Color rgba) override {
+        if (!vhReady_) {
+            shvi_.Rect(x, y, w, h, rgba);
+            return;
+        }
+        drawRect_(x, y, w, h, rgba);
+    }
+
+    void Text(const char* utf8, float x, float y, float scale, int font, sv::Color rgba, int align) override {
+        if (!vhReady_) {
+            shvi_.Text(utf8, x, y, scale, font, rgba, align);
+            return;
+        }
+        const int face = (font >= 0 && font <= 2) ? font : 0;
+        const float emFrac = scale * sv::kEngineTextHeight / sv::kFontLine[face];
+        const int vhFont = vhFonts_[face] >= 0 ? vhFonts_[face] : (face == 2 ? 3 : 0);
+        if (drawTextFont_)
+            drawTextFont_(utf8, x, y, emFrac, rgba, align, vhFont);
+        else
+            drawText_(utf8, x, y, emFrac, rgba, align);
+    }
+
+    void Image(std::uint32_t id, float x, float y, float w, float h, sv::Color rgba) override {
+        if (!vhReady_) {
+            shvi_.Image(id, x, y, w, h, rgba);
+            return;
+        }
+        const float opacity = static_cast<float>(rgba & 0xFFu) / 255.0f;
+        if (opacity <= 0.0f || id == 0 || id > textures_.size()) return;
+        TexEntry& e = textures_[id - 1];
+        const std::uint32_t rgb = rgba >> 8;
+        if (rgb == 0xFFFFFFu || !createTextureFromPixels_) {
+            drawImage_(e.baseVhId, x, y, w, h, opacity);
+            return;
+        }
+        auto it = e.tinted.find(rgb);
+        if (it == e.tinted.end()) {
+            if (!e.decoded) {
+                e.decoded = true;
+                DecodeStraightBgra(e.path, &e.straightBgra, &e.w, &e.h);
+            }
+            int tid = -1;
+            if (!e.straightBgra.empty() && e.tinted.size() < 24) {
+                const std::uint32_t tr = (rgb >> 16) & 0xFFu;
+                const std::uint32_t tg = (rgb >> 8) & 0xFFu;
+                const std::uint32_t tb = rgb & 0xFFu;
+                std::vector<std::uint32_t> premul(e.straightBgra.size());
+                for (std::size_t i = 0; i < e.straightBgra.size(); ++i) {
+                    const std::uint32_t px = e.straightBgra[i];
+                    const std::uint32_t a = (px >> 24) & 0xFFu;
+                    const std::uint32_t r = (((px >> 16) & 0xFFu) * tr + 127u) / 255u;
+                    const std::uint32_t g = (((px >> 8) & 0xFFu) * tg + 127u) / 255u;
+                    const std::uint32_t b = ((px & 0xFFu) * tb + 127u) / 255u;
+                    const std::uint32_t pr = (r * a + 127u) / 255u;
+                    const std::uint32_t pg = (g * a + 127u) / 255u;
+                    const std::uint32_t pb = (b * a + 127u) / 255u;
+                    premul[i] = (a << 24) | (pr << 16) | (pg << 8) | pb;
+                }
+                tid = createTextureFromPixels_(premul.data(), e.w, e.h);
+                it = e.tinted.emplace(rgb, tid).first;
+            }
+            drawImage_(tid >= 0 ? tid : e.baseVhId, x, y, w, h, opacity);
+            return;
+        }
+        drawImage_(it->second >= 0 ? it->second : e.baseVhId, x, y, w, h, opacity);
+    }
+
+    float TextWidth(std::string_view s, float scale, int font) override {
+        if (vhReady_ && getTextWidthFont_ && !s.empty()) {
+            const int face = (font >= 0 && font <= 2) ? font : 0;
+            const float emFrac = scale * sv::kEngineTextHeight / sv::kFontLine[face];
+            const int vhFont = vhFonts_[face] >= 0 ? vhFonts_[face] : (face == 2 ? 3 : 0);
+            const std::string z(s);
+            const float w = getTextWidthFont_(z.c_str(), emFrac, vhFont);
+            if (w > 0.0f) return w;
+        }
+        return shvi_.TextWidth(s, scale, font);
+    }
+
+    bool TextureLoad(const char* path, std::uint32_t* id) override {
+        if (!vhReady_) return shvi_.TextureLoad(path, id);
+        if (!path || !id) return false;
+        const int vhId = createTexture_(path);
+        if (vhId < 0) return false;
+        textures_.push_back(TexEntry{vhId, path, false, 0, 0, {}, {}});
+        *id = static_cast<std::uint32_t>(textures_.size());
+        return true;
+    }
+
+private:
+    using DrawRectFn = void (*)(float, float, float, float, std::uint32_t);
+    using DrawTextFn = void (*)(const char*, float, float, float, std::uint32_t, int);
+    using DrawTextFontFn = void (*)(const char*, float, float, float, std::uint32_t, int, int);
+    using CreateFontFn = int (*)(const char*, int, BOOL);
+    using GetTextWidthFontFn = float (*)(const char*, float, int);
+    using CreateTextureFn = int (*)(const char*);
+    using CreateTextureFromPixelsFn = int (*)(const std::uint32_t*, int, int);
+    using DrawImageFn = void (*)(int, float, float, float, float, float);
+
+    struct TexEntry {
+        int baseVhId = -1;
+        std::string path;
+        bool decoded = false;
+        int w = 0, h = 0;
+        std::vector<std::uint32_t> straightBgra;
+        std::unordered_map<std::uint32_t, int> tinted;
+    };
+
+    static void DecodeStraightBgra(const std::string& utf8Path, std::vector<std::uint32_t>* out, int* outW,
+                                   int* outH) {
+        using Microsoft::WRL::ComPtr;
+        if (utf8Path.empty()) return;
+        const int n = MultiByteToWideChar(CP_UTF8, 0, utf8Path.c_str(), -1, nullptr, 0);
+        if (n <= 1) return;
+        std::wstring wpath(static_cast<std::size_t>(n - 1), L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, utf8Path.c_str(), -1, wpath.data(), n);
+        const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        const bool uninit = SUCCEEDED(co);
+        if (uninit || co == RPC_E_CHANGED_MODE) {
+            ComPtr<IWICImagingFactory> f;
+            ComPtr<IWICBitmapDecoder> dec;
+            ComPtr<IWICBitmapFrameDecode> frame;
+            ComPtr<IWICFormatConverter> conv;
+            if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f))) &&
+                SUCCEEDED(f->CreateDecoderFromFilename(wpath.c_str(), nullptr, GENERIC_READ,
+                                                       WICDecodeMetadataCacheOnLoad, &dec)) &&
+                SUCCEEDED(dec->GetFrame(0, &frame))) {
+                UINT uw = 0, uh = 0;
+                if (SUCCEEDED(frame->GetSize(&uw, &uh)) && uw > 0 && uh > 0 && uw <= 4096 && uh <= 4096 &&
+                    SUCCEEDED(f->CreateFormatConverter(&conv)) &&
+                    SUCCEEDED(conv->Initialize(frame.Get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone,
+                                               nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
+                    std::vector<std::uint32_t> px(static_cast<std::size_t>(uw) * uh);
+                    if (SUCCEEDED(conv->CopyPixels(nullptr, uw * 4, static_cast<UINT>(px.size() * 4),
+                                                   reinterpret_cast<BYTE*>(px.data())))) {
+                        *out = std::move(px);
+                        *outW = static_cast<int>(uw);
+                        *outH = static_cast<int>(uh);
+                    }
+                }
+            }
+        }
+        if (uninit) CoUninitialize();
+    }
+
+    sv::ShviBackend shvi_;
+    bool inited_ = false;
+    bool vhReady_ = false;
+    int vhFonts_[3] = {-1, -1, -1};
+    DrawRectFn drawRect_ = nullptr;
+    DrawTextFn drawText_ = nullptr;
+    DrawTextFontFn drawTextFont_ = nullptr;
+    CreateFontFn createFont_ = nullptr;
+    GetTextWidthFontFn getTextWidthFont_ = nullptr;
+    CreateTextureFn createTexture_ = nullptr;
+    CreateTextureFromPixelsFn createTextureFromPixels_ = nullptr;
+    DrawImageFn drawImage_ = nullptr;
+    std::vector<TexEntry> textures_;
+};
+
+HostBackend g_backend;
 sv::Ui g_ui(g_backend, sv::Theme::Zinc());
 sv::DWriteText g_text;   // titles the engine's fonts cannot draw (Japanese, Korean, Cyrillic, ...)
 layout::Art g_art;
@@ -389,6 +592,7 @@ void Shutdown() {
 }
 
 void Init(const std::wstring& dataDir, const Keys& keys) {
+    g_backend.InitHost();
     g_keys = keys;
     const std::wstring dir = dataDir + L"\\ui";
     CreateDirectoryW(dir.c_str(), nullptr);
