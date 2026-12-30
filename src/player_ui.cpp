@@ -9,7 +9,7 @@
 
 // The layout below draws with shadcn-vi only, so shadcn-vi's preview tool can compile it on its own
 // (SR_UI_LAYOUT_ONLY) and render the panel without the game. The game side follows it.
-// Style: Apple's Now Playing (Control Center / lock screen): a frosted material, monochrome controls.
+// Style: the game's radio wheel.
 namespace sr::ui::layout {
 
 // Measured on the game's radio list at 16:9, in px of a 1920x1080 screen (origin top left).
@@ -17,11 +17,10 @@ constexpr float kTileX = 0.752f * 1920, kTileTop = 0.035f * 1080, kTileH = 0.098
 constexpr float kCenterX = 960;       // the list's centre line (station name)
 constexpr float kNameY = 0.184f * 1080;
 constexpr float kPanelY = 320;        // 0.296: under the game's SPOTIFY / title / artist lines (they end at ~295)
-constexpr float kPanelW = 420, kPad = 24, kArt = 72, kRadius = 24;
+constexpr float kPanelW = 460;
 constexpr sv::Color kSpotify = sv::Rgb(0x1ED760);
 
 constexpr sv::Color White(float a) { return sv::Alpha(0xFFFFFFFFu, a); }
-constexpr sv::Type kTitle{17, 22, sv::font::Bold}, kArtist{16, 21, sv::font::Regular}, kAlbum{13, 18, sv::font::Regular};
 constexpr sv::Type kSmall{12, 16, sv::font::Regular};
 
 struct Art {
@@ -56,14 +55,6 @@ constexpr sv::Type GameType(float scale) {
     return {scale * 0.06f * 1080 / sv::kFontLine[sv::font::Display], scale * 0.06f * 1080, sv::font::Display};
 }
 
-inline sv::MaterialProps PanelMaterial(const Art& art, float radius) {
-    sv::MaterialProps m;
-    m.radius = radius;
-    m.tint = art.tint;
-    m.tintAmount = 0.2f;
-    return m;
-}
-
 // Stand-ins for a game build without our station on its wheel: the tile beside the list, the name lines.
 inline void Tile(sv::Ui& ui, const Art& art, float selected) {
     ui.DrawImage(art.tile, {kTileX, kTileTop, kTileH, kTileH}, sv::Alpha(0xFFFFFFFFu, 0.72f + 0.28f * selected));
@@ -80,183 +71,129 @@ inline void Name(sv::Ui& ui, const Frame& f) {
                 0xFFFFFFFFu, sv::Align::Center);
 }
 
-// What shows just outside the artwork's corners, opaque: the material over a mid-grey (blurred) scene, darkened by
-// the artwork's shadow. The engine cannot clip, so the corners are painted in this (see shadcn-vi's CornerMask).
-inline sv::Color BehindArt(const sv::MaterialProps& m) {
-    const sv::Color fill = sv::MaterialFill(m);
-    sv::Color out = 0xFFu;
-    for (int sh = 8; sh <= 24; sh += 8) {
-        const float c = static_cast<float>((fill >> sh) & 0xFF);
-        const float v = (m.opacity * c + (1 - m.opacity) * 100.0f) * 0.70f;
-        out |= static_cast<std::uint32_t>(std::clamp(v, 0.0f, 255.0f)) << sh;
-    }
-    return out;
+// Drawn like the game's own radio wheel: no card, condensed capitals with a hard shadow, square tiles with a white
+// frame, a thin grey slider with a white block, and white key caps.
+constexpr sv::Color kShadow = sv::Alpha(0x000000FFu, 0.75f);
+constexpr sv::Color kCapInk = 0x151515FFu;
+
+inline void Label(sv::Ui& ui, std::string_view text, float x, float y, sv::Type type, sv::Color color,
+                  sv::Align align = sv::Align::Left) {
+    ui.DrawText(text, x + 2, y + 2, type, kShadow, align);
+    ui.DrawText(text, x, y, type, color, align);
 }
 
-// Artwork with rounded corners and a soft shadow, scaled about its centre.
-inline void Artwork(sv::Ui& ui, sv::Rect box, float scale, float radius, const Art& art, sv::Color behind) {
-    const float s = std::round(box.w * scale);
-    const sv::Rect r{std::round(box.CenterX() - s / 2), std::round(box.CenterY() - s / 2), s, s};
-    ui.Shadow(r, 3, 14, 0.30f);
+// Square artwork with the wheel's white selection frame.
+inline void Artwork(sv::Ui& ui, sv::Rect r, const Art& art) {
+    ui.Shadow(r, 2, 12, 0.35f);
+    ui.FillRect({r.x - 3, r.y - 3, r.w + 6, r.h + 6}, White(0.92f));
     if (art.cover.ok) {
         ui.DrawImage(art.cover, r);
-        ui.CornerMask(r, radius, behind);
-    } else {   // no art: a soft square with a music note
-        ui.RoundedRect(r, radius, White(0.12f));
-        ui.Icon("music", r, std::round(s * 0.42f / 4) * 4, White(0.55f));
+    } else {
+        ui.FillRect(r, 0x1C1C1CFFu);
+        ui.Icon("music", r, std::round(r.w * 0.42f / 4) * 4, White(0.6f));
     }
 }
 
-// A glyph button with no background: pulses (scales to 0.92 with a soft round highlight) when its key is pressed.
-inline void Glyph(sv::Ui& ui, sv::Vec2 c, std::string_view icon, float size, sv::Color color, float pulse,
-                  float halo) {
-    const float p = std::clamp(pulse, 0.0f, 1.0f);
-    if (p > 0) sv::Dot(ui, c, halo, White(0.14f * p));
-    ui.Icon(icon, {c.x - size, c.y - size, 2 * size, 2 * size}, size * (1 - 0.08f * p), color);
+// The wheel's station slider: a thin grey line and a small white block.
+inline void Track(sv::Ui& ui, sv::Rect r, float value) {
+    const float v = std::clamp(value, 0.0f, 1.0f), y = std::round(r.CenterY());
+    ui.FillRect({r.x, y - 3, r.w, 6}, White(0.28f));
+    ui.FillRect({r.x, y - 3, std::round(r.w * v), 6}, White(0.60f));
+    const float tx = std::round(r.x + (r.w - 14) * v);
+    ui.FillRect({tx - 2, y - 7, 18, 14}, kShadow);
+    ui.FillRect({tx, y - 5, 14, 10}, White(1));
 }
 
-// Shuffle / repeat: smaller, white 55% when off; white on a rounded-square highlight when on.
-inline void Toggle(sv::Ui& ui, sv::Vec2 c, std::string_view icon, bool on, bool usable, float pulse) {
-    sv::ScopedOpacity fade(ui, usable ? 1.0f : 0.35f);
-    const float p = std::clamp(pulse, 0.0f, 1.0f), k = 1 - 0.08f * p;
-    if (on || p > 0) {
-        const float s = std::round(34 * k);
-        const sv::Rect r{std::round(c.x - s / 2), std::round(c.y - s / 2), s, s};
-        ui.RoundedRect(r, 8, White(on ? 0.16f + 0.08f * p : 0.14f * p));
-    }
-    ui.Icon(icon, {c.x - 20, c.y - 20, 40, 40}, 20 * k, on ? White(1) : White(0.55f));
+inline float CapWidth(sv::Ui& ui, std::string_view key) {
+    return std::max(26.0f, std::round(ui.TextWidth(key, kSmall.Medium()) + 16));
 }
 
-// A thin monochrome scrubber: white 20% track, white 85% fill, no thumb at rest.
-inline void Scrubber(sv::Ui& ui, sv::Rect r, float value) {
-    sv::SliderProps p;
-    p.thumb = false;
-    p.trackHeight = 4;
-    p.track = White(0.20f);
-    p.range = White(0.85f);
-    sv::Slider(ui, r, value, p);
+// A key cap as the game draws "Tab" and "Q": white, rounded, dark letter. `p` 0..1: just pressed.
+inline float Cap(sv::Ui& ui, std::string_view key, float x, float y, float p) {
+    if (key.empty()) return x;
+    const float w = CapWidth(ui, key), k = 2 * std::clamp(p, 0.0f, 1.0f);
+    ui.RoundedRect({x + k, y + k, w - 2 * k, 26 - 2 * k}, 4, p > 0 ? kSpotify : White(0.94f));
+    ui.DrawText(key, x + w / 2, y + 5, kSmall.Medium(), kCapInk, sv::Align::Center);
+    return x + w + 4;
 }
 
-inline float PanelHeight(const media::Track& t) {
-    return kPad + kArt + 22 + (t.durationMs > 0 ? 4 + 6 + 16 + 14 : 0) + 44 + 18 + 16 + kPad;
-}
+inline float PanelHeight(const media::Track& t) { return 96 + (t.durationMs > 0 ? 44 : 0) + 26 + 22 + 24; }
 
 // The player under the game's station lines. `a` 0..1 fades it in and lifts it into place.
 inline sv::Rect Panel(sv::Ui& ui, const Frame& f, const Keys& keys, float a, std::uint64_t nowMs, const Art& art,
                       const Motion& m) {
     const media::Track& t = *f.track;
-    const sv::Rect card{kCenterX - kPanelW / 2, std::round(kPanelY + (1 - a) * 10), kPanelW, PanelHeight(t)};
+    const sv::Rect box{kCenterX - kPanelW / 2, std::round(kPanelY + 8 + (1 - a) * 10), kPanelW, PanelHeight(t)};
     sv::ScopedOpacity fade(ui, a);
-    const sv::MaterialProps mat = PanelMaterial(art, kRadius);
-    sv::Material(ui, card, mat);
-    const sv::Color behind = BehindArt(mat);
+    const auto& P = m.pulse;
+    auto pulse = [&](Control c) { return P[static_cast<int>(c)]; };
 
-    sv::Rect c = card.Inset(kPad);
+    // Cover, then title / artist / album in the game's capitals.
+    Artwork(ui, {box.x + 3, box.y + 3, 90, 90}, art);
+    const float tx = box.x + 112, tw = box.Right() - tx;
+    const sv::Type big = GameType(0.50f), mid = GameType(0.40f), fine = GameType(0.32f);
+    Label(ui, ui.Truncate(t.title.empty() ? std::string("NOT PLAYING") : Upper(t.title), tw, big), tx, box.y + 6, big,
+          White(1));
+    Label(ui, ui.Truncate(Upper(t.artist), tw, mid), tx, box.y + 42, mid, White(0.85f));
+    Label(ui, ui.Truncate(Upper(t.album), tw, fine), tx, box.y + 70, fine, White(0.55f));
+    float y = box.y + 96 + 18;
 
-    // Header: artwork, title, artist (and the album when it fits).
-    sv::Rect head = c.CutTop(kArt);
-    Artwork(ui, head.CutLeft(kArt), m.artScale, 10, art, behind);
-    head.CutLeft(16);
-    const bool album = !t.album.empty() && ui.TextWidth(t.album, kAlbum) <= head.w;
-    const float block = kTitle.lineHeight + kArtist.lineHeight + (album ? kAlbum.lineHeight + 2 : 0);
-    float ty = std::round(head.CenterY() - block / 2);
-    sv::Text(ui, {head.x, ty}, t.title.empty() ? std::string("Not Playing") : t.title,
-             {kTitle, White(1), sv::Align::Left, head.w});
-    ty += kTitle.lineHeight;
-    sv::Text(ui, {head.x, ty}, t.artist, {kArtist, White(0.60f), sv::Align::Left, head.w});
-    ty += kArtist.lineHeight + 2;
-    if (album) sv::Text(ui, {head.x, ty}, t.album, {kAlbum, White(0.40f), sv::Align::Left, head.w});
-    c.CutTop(22);
-
-    // Scrubber: elapsed under its left end, the time left ("-0:42") under its right end.
     if (t.durationMs > 0) {
         const std::int64_t pos = t.PositionNow(nowMs);
-        Scrubber(ui, c.CutTop(4), static_cast<float>(pos) / static_cast<float>(t.durationMs));
-        c.CutTop(6);
-        const sv::Rect times = c.CutTop(16);
-        sv::Text(ui, {times.x, times.y}, Time(pos), {kSmall, White(0.50f)});
-        sv::Text(ui, {times.Right(), times.y}, "-" + Time(t.durationMs - pos), {kSmall, White(0.50f), sv::Align::Right});
-        c.CutTop(14);
+        const sv::Type time = GameType(0.32f);
+        Label(ui, Time(pos), box.x, y, time, White(0.9f));
+        Label(ui, "-" + Time(t.durationMs - pos), box.Right(), y, time, White(0.9f), sv::Align::Right);
+        Track(ui, {box.x + 54, y, box.w - 112, 20}, static_cast<float>(pos) / static_cast<float>(t.durationMs));
+        y += 44;
     }
 
-    // Transport: backward, play / pause, forward centred; shuffle and repeat at the row's ends.
-    const sv::Rect row = c.CutTop(44);
-    const float cy = row.CenterY(), cx = card.CenterX();
-    const auto& P = m.pulse;
-    Glyph(ui, {cx - 80, cy}, "backward-fill", 32, White(0.92f), P[static_cast<int>(Control::Previous)], 52);
-    Glyph(ui, {cx, cy}, t.playing ? "pause-fill" : "play-fill", 34, White(1), P[static_cast<int>(Control::PlayPause)], 58);
-    Glyph(ui, {cx + 80, cy}, "forward-fill", 32, White(0.92f), P[static_cast<int>(Control::Next)], 52);
-    Toggle(ui, {row.x + 17, cy}, "shuffle", t.shuffle, t.canShuffle, P[static_cast<int>(Control::Shuffle)]);
-    Toggle(ui, {row.Right() - 17, cy}, t.repeat == 1 ? "repeat-1" : "repeat", t.repeat != 0, t.canRepeat,
-           P[static_cast<int>(Control::Repeat)]);
-    c.CutTop(18);
-
-    // Volume: speaker, a thin slider, speaker with waves.
-    sv::Rect vol = c.CutTop(16);
-    const float pd = P[static_cast<int>(Control::VolumeDown)], pu = P[static_cast<int>(Control::VolumeUp)];
-    const sv::Rect lo = vol.CutLeft(16), hi = vol.CutRight(16);
-    ui.Icon("speaker-fill", lo, 16 * (1 - 0.08f * pd), White(0.55f + 0.45f * pd));
-    ui.Icon("speaker-wave-3-fill", hi, 16 * (1 - 0.08f * pu), White(0.55f + 0.45f * pu));
-    Scrubber(ui, vol.Inset(12, 0, 12, 0), std::clamp(f.volume, 0.0f, 1.0f));
-
-    // Key hints: a faint capsule under the panel, only while m.hints > 0 (it fades in on open and out after a
-    // few seconds or the first key press).
-    if (m.hints > 0.01f) {
-        sv::ScopedOpacity hf(ui, m.hints);
-        struct Hint {
-            std::string_view k1, k2;
-            const char* label;
-        };
-        const Hint hints[] = {{keys.prev, keys.next, "skip"},
-                              {keys.playPause, {}, t.playing ? "pause" : "play"},
-                              {keys.shuffle, {}, "shuffle"},
-                              {keys.repeat, {}, "repeat"},
-                              {keys.volDown, keys.volUp, "volume"}};
-        const sv::Type kk = kSmall.Medium();
-        auto keyText = [](const Hint& h) {
-            std::string s(h.k1);
-            if (!h.k2.empty()) (s += "  ") += h.k2;
-            return s;
-        };
-        float w = 0;
-        int n = 0;
-        for (const Hint& h : hints) {
-            if (h.k1.empty()) continue;
-            w += ui.TextWidth(keyText(h), kk) + 6 + ui.TextWidth(h.label, kSmall) + (n++ ? 18 : 0);
-        }
-        const float hh = 28, hw = std::round(w + 28);
-        const sv::Rect pill{std::round(cx - hw / 2), card.Bottom() + 12 - (1 - m.hints) * 4, hw, hh};
-        sv::MaterialProps pm = PanelMaterial(art, hh / 2);
-        pm.shadowExtent = 24;
-        pm.shadowOffset = 4;
-        pm.shadowStrength = 0.25f;
-        sv::Material(ui, pill, pm);
-        float x = pill.x + 14;
-        for (const Hint& h : hints) {
-            if (h.k1.empty()) continue;
-            x = sv::Text(ui, {x, pill.y + 6}, keyText(h), {kk, White(0.85f)}).Right() + 6;
-            x = sv::Text(ui, {x, pill.y + 6}, h.label, {kSmall, White(0.50f)}).Right() + 18;
-        }
+    // Key caps with their action; always there, so the panel needs no icons.
+    struct Item {
+        std::string_view k1, k2;
+        const char* label;
+        float p1, p2;
+        sv::Color color;
+    };
+    auto state = [](bool on, bool usable) { return !usable ? White(0.30f) : on ? kSpotify : White(0.90f); };
+    const Item items[] = {
+        {keys.prev, keys.next, "SKIP", pulse(Control::Previous), pulse(Control::Next), White(0.90f)},
+        {keys.playPause, {}, t.playing ? "PAUSE" : "PLAY", pulse(Control::PlayPause), 0, White(0.90f)},
+        {keys.shuffle, {}, "SHUFFLE", pulse(Control::Shuffle), 0, state(t.shuffle, t.canShuffle)},
+        {keys.repeat, {}, t.repeat == 1 ? "REPEAT 1" : "REPEAT", pulse(Control::Repeat), 0,
+         state(t.repeat != 0, t.canRepeat)}};
+    const sv::Type label = GameType(0.32f);
+    float w = -18;
+    for (const Item& i : items)
+        w += (i.k1.empty() ? 0 : CapWidth(ui, i.k1) + 4) + (i.k2.empty() ? 0 : CapWidth(ui, i.k2) + 4) +
+             ui.TextWidth(i.label, label) + 2 + 18;
+    float x = std::round(box.CenterX() - w / 2);
+    for (const Item& i : items) {
+        x = Cap(ui, i.k1, x, y, i.p1);
+        x = Cap(ui, i.k2, x, y, i.p2) + 2;
+        Label(ui, i.label, x, y + 3, label, i.color);
+        x += ui.TextWidth(i.label, label) + 18;
     }
-    return card;
+    y += 26 + 22;
+
+    // Volume: the same slider between its two keys.
+    float vx = Cap(ui, keys.volDown, box.x + 70, y - 3, pulse(Control::VolumeDown));
+    Cap(ui, keys.volUp, box.Right() - 70 - CapWidth(ui, keys.volUp), y - 3, pulse(Control::VolumeUp));
+    Track(ui, {vx + 8, y, box.Right() - 70 - CapWidth(ui, keys.volUp) - vx - 20, 20}, f.volume);
+    return box;
 }
 
-// The banner, top right: the same material, the cover, the title and the artist. Slides down and fades.
+// The banner, top right: cover, title and artist in the same style. Slides down and fades.
 inline sv::Rect Toast(sv::Ui& ui, const media::Track& t, float presence, const Art& art) {
     if (presence <= 0) return {};
-    constexpr float w = 360, h = 66, margin = 24, cover = 38;
+    constexpr float w = 380, h = 76, margin = 28;
     const sv::Rect r{1920 - margin - w, std::round(margin - (1 - presence) * 28), w, h};
     sv::ScopedOpacity fade(ui, presence);
-    const sv::MaterialProps mat = PanelMaterial(art, 18);
-    sv::Material(ui, r, mat);
-    sv::Rect c = r.Inset(14);
-    const sv::Color behind = BehindArt(mat);
-    Artwork(ui, sv::AlignIn(c.CutLeft(cover), cover, cover, sv::Align::Left, sv::VAlign::Center), 1, 8, art, behind);
-    c.CutLeft(12);
-    constexpr sv::Type title{15, 20, sv::font::Bold}, artist{15, 20, sv::font::Regular};
-    const float ty = std::round(c.CenterY() - 20);
-    sv::Text(ui, {c.x, ty}, t.title, {title, White(1), sv::Align::Left, c.w});
-    sv::Text(ui, {c.x, ty + 20}, t.artist, {artist, White(0.60f), sv::Align::Left, c.w});
+    ui.FillRect(r, sv::Alpha(0x000000FFu, 0.55f));
+    Artwork(ui, {r.x + 11, r.y + 11, 54, 54}, art);
+    const float tx = r.x + 80, tw = r.w - 92;
+    const sv::Type title = GameType(0.40f), artist = GameType(0.34f);
+    Label(ui, ui.Truncate(Upper(t.title), tw, title), tx, r.y + 12, title, White(1));
+    Label(ui, ui.Truncate(Upper(t.artist), tw, artist), tx, r.y + 42, artist, White(0.75f));
     return r;
 }
 
