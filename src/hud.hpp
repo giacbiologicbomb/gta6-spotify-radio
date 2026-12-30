@@ -13,6 +13,8 @@ inline constexpr std::uint32_t kQuickSelect = 0x2c790e9c;
 
 // Finds the game image. False when it is not the build these addresses are for.
 bool Init();
+// Adopts a verified 1.0.2.1 game image base (e.g. Tequila Native tequila.exe).
+bool Adopt(std::uintptr_t base);
 bool Known();
 // -1 unknown, 0 hidden, 1 shown.
 int Visible(std::uint32_t hash);

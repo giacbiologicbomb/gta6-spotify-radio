@@ -96,6 +96,19 @@ bool Init() {
     return false;
 }
 
+bool Adopt(std::uintptr_t base) {
+    if (g_base || !base) return g_base != 0;
+    MODULEINFO mi{};
+    if (!K32GetModuleInformation(GetCurrentProcess(), reinterpret_cast<HMODULE>(base), &mi, sizeof(mi))) return false;
+    if (mi.SizeOfImage <= USER_PAUSE || mi.SizeOfImage <= UI_HUD_MGR) return false;
+    char name[MAX_PATH] = {};
+    K32GetModuleBaseNameA(GetCurrentProcess(), reinterpret_cast<HMODULE>(base), name, MAX_PATH);
+    g_base = base;
+    g_size = mi.SizeOfImage;
+    g_name = name[0] ? name : "game";
+    return true;
+}
+
 bool Known() { return g_base != 0; }
 
 bool Paused() {

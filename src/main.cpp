@@ -230,6 +230,10 @@ void ScriptMain() {
         const auto now = Clock::now();
         FlushLogs();
         if (g_live) sr::audio::Heartbeat();
+        // On Tequila Native the verified 1.0.2.1 image is tequila.exe, not larp-image-b99f876b74d4a77f.dll.
+        if (!sr::hud::Known()) {
+            if (const auto img = sr::station::Image(); img && sr::hud::Adopt(img)) Log(sr::hud::Describe());
+        }
         // The real station: its audio hook goes in once the station is on the wheel.
         const bool realStation = g_live && g_cfg.gameStation && sr::station::Installed();
         if (realStation && !sr::inject::Installed() && now - lastInjectTry > std::chrono::seconds(2)) {

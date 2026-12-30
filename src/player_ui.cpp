@@ -206,7 +206,7 @@ inline sv::Rect Toast(sv::Ui& ui, const media::Track& t, float presence, const A
     sv::ScopedOpacity fade(ui, presence);
     ui.FillRect({r.x, r.y, r.w, 46}, sv::Alpha(0x22222EFFu, 0.94f));
     ui.FillRect({r.x, r.y + 46, r.w, r.h - 46}, sv::Alpha(0x000000FFu, 0.55f));
-    ui.DrawText("SPOTIFY", r.x + 14, r.y + 8, GameType(0.34f), White(0.65f));
+    ui.DrawText(t.app.empty() ? std::string("SPOTIFY") : Upper(t.app), r.x + 14, r.y + 8, GameType(0.34f), White(0.65f));
     Artwork(ui, {r.x + 14, r.y + 58, 68, 68}, art);
     const float tx = r.x + 96, tw = r.w - 110;
     ui.DrawText(ui.Truncate(Upper(t.title), tw, GameType(0.38f)), tx, r.y + 60, GameType(0.38f), White(1));
