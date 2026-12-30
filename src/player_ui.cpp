@@ -9,7 +9,7 @@
 
 // The layout below draws with shadcn-vi only, so shadcn-vi's preview tool can compile it on its own
 // (SR_UI_LAYOUT_ONLY) and render the panel without the game. The game side follows it.
-// Style: the game's menus (map card, pause tabs, button prompts).
+// Style: the game's radio wheel and vehicle card.
 namespace sr::ui::layout {
 
 // Measured on the game's radio list at 16:9, in px of a 1920x1080 screen (origin top left).
@@ -71,34 +71,42 @@ inline void Name(sv::Ui& ui, const Frame& f) {
                 0xFFFFFFFFu, sv::Align::Center);
 }
 
-// The game's menu language: square plum cards (as on the map), pink for what is active (as the pause tabs), condensed
-// capitals for names and labels, plain sentence case for detail, and "LABEL (button)" prompts.
-constexpr sv::Color kPlum = 0x1F1E2BEBu;
-constexpr sv::Color kPink = 0xF27CA5FFu;
-constexpr sv::Color kInk = 0x17161FFFu;
-constexpr sv::Color kShadow = sv::Alpha(0x000000FFu, 0.75f);
-constexpr sv::Type kBody{17, 22, sv::font::Regular}, kDetail{14, 18, sv::font::Regular};
+// Copied from the game's own radio wheel: no card, condensed capitals with a black outline, square art with the white
+// selection frame, the thin station slider and white key caps. The toast follows the vehicle card.
+constexpr sv::Color kBlack = sv::Alpha(0x000000FFu, 0.85f);
+constexpr sv::Color kInk = 0x111111FFu;
+constexpr sv::Type kKey{15, 18, sv::font::Bold};
 
-inline void Caps(sv::Ui& ui, std::string_view text, float x, float y, float scale, sv::Color color,
+// White text with the game's black outline. `x` follows `align`.
+inline void Text(sv::Ui& ui, std::string_view text, float x, float y, float scale, sv::Color color = 0xFFFFFFFFu,
                  sv::Align align = sv::Align::Left) {
-    ui.DrawText(text, x, y, GameType(scale), color, align);
+    const sv::Type type = GameType(scale);
+    for (int dy = -2; dy <= 2; dy += 2)
+        for (int dx = -2; dx <= 2; dx += 2)
+            if (dx || dy) ui.DrawText(text, x + dx, y + dy, type, kBlack, align);
+    ui.DrawText(text, x, y, type, color, align);
 }
 
 inline void Artwork(sv::Ui& ui, sv::Rect r, const Art& art) {
     if (art.cover.ok) {
         ui.DrawImage(art.cover, r);
     } else {
-        ui.FillRect(r, White(0.08f));
+        ui.FillRect(r, 0x333333FFu);
         ui.Icon("music", r, std::round(r.w * 0.42f / 4) * 4, White(0.6f));
     }
 }
 
-inline void Bar(sv::Ui& ui, float x, float y, float w, float value, sv::Color color) {
-    ui.FillRect({x, y, w, 4}, White(0.16f));
-    ui.FillRect({x, y, std::round(w * std::clamp(value, 0.0f, 1.0f)), 4}, color);
+// The wheel's slider: a thin see-through bar with a small white block.
+inline void Slider(sv::Ui& ui, float x, float y, float w, float value) {
+    const float v = std::clamp(value, 0.0f, 1.0f);
+    ui.FillRect({x - 1, y - 1, w + 2, 9}, sv::Alpha(0x000000FFu, 0.35f));
+    ui.FillRect({x, y, w, 7}, White(0.38f));
+    const float tx = std::round(x + (w - 15) * v);
+    ui.FillRect({tx - 2, y - 2, 19, 11}, kBlack);
+    ui.FillRect({tx, y, 15, 7}, White(1));
 }
 
-// One button of a prompt: on the pad a white disc with its mark, on the keyboard a white key.
+// A key as the wheel draws "Tab" and "Q". On the pad, a round button with its mark.
 struct Button {
     const char* icon = nullptr;  // pad: a lucide mark
     std::string_view key;        // keyboard: the key's letter
@@ -106,23 +114,25 @@ struct Button {
 };
 
 inline float ButtonWidth(sv::Ui& ui, const Button& b) {
-    if (b.icon) return 26;
-    return b.key.empty() ? 0 : std::max(26.0f, std::round(ui.TextWidth(b.key, kDetail.Medium()) + 14));
+    if (b.icon) return 28;
+    return b.key.empty() ? 0 : std::max(28.0f, std::round(ui.TextWidth(b.key, kKey) + 14));
 }
 
 inline void Glyph(sv::Ui& ui, const Button& b, float x, float y) {
     const float w = ButtonWidth(ui, b);
     if (w <= 0) return;
-    ui.RoundedRect({x, y, w, 26}, b.icon ? 13.0f : 5.0f, b.pulse > 0 ? kPink : White(0.95f));
+    const float round = b.icon ? 14.0f : 5.0f;
+    ui.RoundedRect({x - 2, y - 2, w + 4, 32}, round + 2, kBlack);
+    ui.RoundedRect({x, y, w, 28}, round, b.pulse > 0 ? kSpotify : White(1));
     if (b.icon)
-        ui.Icon(b.icon, {x, y, w, 26}, 16, kInk);
+        ui.Icon(b.icon, {x, y, w, 28}, 16, kInk);
     else
-        ui.DrawText(b.key, x + w / 2, y + 4, kDetail.Medium(), kInk, sv::Align::Center);
+        ui.DrawText(b.key, x + w / 2, y + 5, kKey, kInk, sv::Align::Center);
 }
 
-inline float PanelHeight(const media::Track& t) { return 136 + (t.durationMs > 0 ? 46 : 0) + 58; }
+inline float PanelHeight(const media::Track& t) { return 118 + (t.durationMs > 0 ? 40 : 0) + 44 + 66; }
 
-// The player under the game's station lines. `a` 0..1 fades it in and lifts it into place.
+// The player under the game's station lines, centred like them. `a` 0..1 fades it in and lifts it into place.
 inline sv::Rect Panel(sv::Ui& ui, const Frame& f, const Keys& keys, float a, std::uint64_t nowMs, const Art& art,
                       const Motion& m) {
     const media::Track& t = *f.track;
@@ -130,88 +140,77 @@ inline sv::Rect Panel(sv::Ui& ui, const Frame& f, const Keys& keys, float a, std
     sv::ScopedOpacity fade(ui, a);
     const auto& P = m.pulse;
     auto pulse = [&](Control c) { return P[static_cast<int>(c)]; };
-    ui.FillRect(box, kPlum);
-    const float left = box.x + 20, right = box.Right() - 20;
+    float y = box.y + 4;
 
-    Artwork(ui, {left, box.y + 20, 96, 96}, art);
-    const float tx = left + 114, tw = right - tx;
-    const sv::Type big = GameType(0.48f);
-    ui.DrawText(ui.Truncate(t.title.empty() ? std::string("NOT PLAYING") : Upper(t.title), tw, big), tx, box.y + 22, big,
-                White(1));
-    ui.DrawText(ui.Truncate(t.artist, tw, kBody), tx, box.y + 62, kBody, White(0.90f));
-    ui.DrawText(ui.Truncate(t.album, tw, kDetail), tx, box.y + 92, kDetail, White(0.55f));
-    float y = box.y + 136;
+    const sv::Rect cover{kCenterX - 54, y, 108, 108};
+    ui.FillRect({cover.x - 4, cover.y - 4, cover.w + 8, cover.h + 8}, White(1));
+    Artwork(ui, cover, art);
+    y += 118;
 
     if (t.durationMs > 0) {
         const std::int64_t pos = t.PositionNow(nowMs);
-        Bar(ui, left, y, right - left, static_cast<float>(pos) / static_cast<float>(t.durationMs), kPink);
-        Caps(ui, Time(pos), left, y + 14, 0.28f, White(0.65f));
-        Caps(ui, "-" + Time(t.durationMs - pos), right, y + 14, 0.28f, White(0.65f), sv::Align::Right);
-        y += 46;
+        Slider(ui, kCenterX - 130, y + 10, 260, static_cast<float>(pos) / static_cast<float>(t.durationMs));
+        Text(ui, Time(pos), kCenterX - 144, y, 0.30f, White(1), sv::Align::Right);
+        Text(ui, "-" + Time(t.durationMs - pos), kCenterX + 144, y, 0.30f);
+        y += 40;
     }
 
-    // Volume on the left, shuffle and repeat as tabs on the right: pink and underlined when on.
-    Caps(ui, "VOLUME", left, y + 6, 0.28f, White(0.65f));
-    Bar(ui, left + 72, y + 14, 150, f.volume, White(0.92f));
-    float x = right;
-    auto tab = [&](const char* label, bool on, bool usable) {
-        const sv::Type type = GameType(0.30f);
-        const float w = ui.TextWidth(label, type);
-        x -= w;
-        ui.DrawText(label, x, y + 4, type, !usable ? White(0.25f) : on ? kPink : White(0.65f));
-        if (on && usable) ui.FillRect({x, y + 32, w, 3}, kPink);
-        x -= 20;
-    };
-    tab(t.repeat == 1 ? "REPEAT 1" : "REPEAT", t.repeat != 0, t.canRepeat);
-    tab("SHUFFLE", t.shuffle, t.canShuffle);
+    // Volume, the same slider between its two keys.
+    const Button down{f.pad ? "chevron-down" : nullptr, keys.volDown, pulse(Control::VolumeDown)};
+    const Button up{f.pad ? "chevron-up" : nullptr, keys.volUp, pulse(Control::VolumeUp)};
+    Glyph(ui, down, kCenterX - 108 - ButtonWidth(ui, down), y);
+    Slider(ui, kCenterX - 96, y + 11, 192, f.volume);
+    Glyph(ui, up, kCenterX + 108, y);
+    y += 44;
 
-    // Prompts under the card, right-aligned as in the game's menus.
+    // One centred row of prompts, as beside the wheel ("SPEGNI"). Shuffle and repeat turn green when on.
     struct Prompt {
         const char* label;
         Button one, two;
+        sv::Color color;
     };
-    const char* play = t.playing ? "PAUSE" : "PLAY";
+    auto state = [](bool on, bool usable) { return !usable ? White(0.35f) : on ? kSpotify : White(1); };
     const Prompt prompts[] = {
         {"SKIP", {f.pad ? "chevron-left" : nullptr, keys.prev, pulse(Control::Previous)},
-         {f.pad ? "chevron-right" : nullptr, keys.next, pulse(Control::Next)}},
-        {"VOLUME", {f.pad ? "chevron-down" : nullptr, keys.volDown, pulse(Control::VolumeDown)},
-         {f.pad ? "chevron-up" : nullptr, keys.volUp, pulse(Control::VolumeUp)}},
-        {play, {f.pad ? "x" : nullptr, keys.playPause, pulse(Control::PlayPause)}, {}}};
-    const float py = box.Bottom() + 12;
-    float px = box.Right();
-    for (int i = 2; i >= 0; --i) {
-        const Prompt& p = prompts[i];
-        for (const Button* b : {&p.two, &p.one}) {
-            const float w = ButtonWidth(ui, *b);
-            if (w <= 0) continue;
-            px -= w;
-            Glyph(ui, *b, px, py);
-            px -= 4;
+         {f.pad ? "chevron-right" : nullptr, keys.next, pulse(Control::Next)}, White(1)},
+        {t.playing ? "PAUSE" : "PLAY", {f.pad ? "x" : nullptr, keys.playPause, pulse(Control::PlayPause)}, {}, White(1)},
+        {"SHUFFLE", {nullptr, f.pad ? std::string_view{} : keys.shuffle, pulse(Control::Shuffle)}, {},
+         state(t.shuffle, t.canShuffle)},
+        {t.repeat == 1 ? "REPEAT 1" : "REPEAT", {nullptr, f.pad ? std::string_view{} : keys.repeat, pulse(Control::Repeat)},
+         {}, state(t.repeat != 0, t.canRepeat)}};
+    constexpr float kGap = 24;
+    float w = -kGap;
+    for (const Prompt& p : prompts) {
+        for (const Button* b : {&p.one, &p.two})
+            if (ButtonWidth(ui, *b) > 0) w += ButtonWidth(ui, *b) + 8;
+        w += ui.TextWidth(p.label, GameType(0.34f)) + kGap;
+    }
+    float x = std::round(kCenterX - w / 2);
+    for (const Prompt& p : prompts) {
+        for (const Button* b : {&p.one, &p.two}) {
+            if (ButtonWidth(ui, *b) <= 0) continue;
+            Glyph(ui, *b, x, y + 14);
+            x += ButtonWidth(ui, *b) + 8;
         }
-        px -= 4;
-        const sv::Type type = GameType(0.32f);
-        px -= ui.TextWidth(p.label, type);
-        ui.DrawText(p.label, px + 2, py + 2, type, kShadow);
-        ui.DrawText(p.label, px, py, type, White(1));
-        px -= 22;
+        Text(ui, p.label, x, y + 14, 0.34f, p.color);
+        x += ui.TextWidth(p.label, GameType(0.34f)) + kGap;
     }
     return box;
 }
 
-// The banner, top right: the same card with a pink edge. Slides down and fades.
+// The banner, top right: the vehicle card's header and body. Slides down and fades.
 inline sv::Rect Toast(sv::Ui& ui, const media::Track& t, float presence, const Art& art) {
     if (presence <= 0) return {};
-    constexpr float w = 400, h = 96, margin = 28;
+    constexpr float w = 400, h = 138, margin = 28;
     const sv::Rect r{1920 - margin - w, std::round(margin - (1 - presence) * 28), w, h};
     sv::ScopedOpacity fade(ui, presence);
-    ui.FillRect(r, kPlum);
-    ui.FillRect({r.x, r.y, 4, r.h}, kPink);
-    Artwork(ui, {r.x + 18, r.y + 14, 68, 68}, art);
-    const float tx = r.x + 100, tw = r.w - 112;
-    const sv::Type title = GameType(0.38f);
-    Caps(ui, "NOW PLAYING", tx, r.y + 9, 0.26f, kPink);
-    ui.DrawText(ui.Truncate(Upper(t.title), tw, title), tx, r.y + 34, title, White(1));
-    ui.DrawText(ui.Truncate(t.artist, tw, kDetail), tx, r.y + 68, kDetail, White(0.75f));
+    ui.FillRect({r.x, r.y, r.w, 46}, sv::Alpha(0x22222EFFu, 0.94f));
+    ui.FillRect({r.x, r.y + 46, r.w, r.h - 46}, sv::Alpha(0x000000FFu, 0.55f));
+    ui.DrawText("SPOTIFY", r.x + 14, r.y + 8, GameType(0.34f), White(0.65f));
+    Artwork(ui, {r.x + 14, r.y + 58, 68, 68}, art);
+    const float tx = r.x + 96, tw = r.w - 110;
+    ui.DrawText(ui.Truncate(Upper(t.title), tw, GameType(0.38f)), tx, r.y + 60, GameType(0.38f), White(1));
+    ui.DrawText(ui.Truncate(Upper(t.artist), tw, GameType(0.32f)), tx, r.y + 97, GameType(0.32f), White(0.75f));
     return r;
 }
 
