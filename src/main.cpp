@@ -134,8 +134,14 @@ std::string StationName(const sr::media::Track& t) {
 std::atomic<bool> g_padControls{false};
 std::atomic<bool> g_usePad{true};   // whose buttons the prompts show
 
+// Held right now: the buttons that open the radio wheel (d-pad left, Q), for builds whose HUD never reports it.
+std::atomic<bool> g_wheelHeld{false};
+std::atomic<std::uint32_t> g_lastPress{0};
+
 void OnKey(std::uint32_t vk, int down, void*) {
+    if (vk == VK_GAMEPAD_DPAD_LEFT || vk == 'Q') g_wheelHeld.store(down != 0);
     if (!down) return;
+    g_lastPress.store(vk);
     if (vk >= VK_GAMEPAD_A && vk <= VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT) {   // DualSense: A = Cross
         g_usePad.store(true);
         if (!g_padControls.load()) return;
@@ -205,7 +211,7 @@ void ScriptMain() {
     sr::ui::Init(g_dataDir, {KeyLabel(g_cfg.keyPrevious), KeyLabel(g_cfg.keyStop), KeyLabel(g_cfg.keyNext),
                              KeyLabel(g_cfg.keyShuffle), KeyLabel(g_cfg.keyRepeat), KeyLabel(g_cfg.keyVolDown),
                              KeyLabel(g_cfg.keyVolUp)});
-    Clock::time_point lastIdxChange{}, lastHudScan{};
+    Clock::time_point lastIdxChange{}, lastHudScan{}, g_showUntil{};
     std::vector<std::uint32_t> lastHud;
     bool lastMenu = false;
     int lastIdx = -999, lastCount = -999;
@@ -266,8 +272,21 @@ void ScriptMain() {
         // Some builds (Suspect Native) read "closed" forever, so the HUD is trusted only once it has said "open".
         static bool hudSeen = false;
         if (quick == 1) hudSeen = true;
-        const bool moved = retuning || now - lastIdxChange < std::chrono::seconds(3);
-        const bool menuOpen = hudSeen ? quick == 1 && !sr::hud::Paused() : moved && !(quick >= 0 && sr::hud::Paused());
+        static bool everUnpaused = false;   // a pause flag that never reads false is a stale address, not a menu
+        const bool paused_ = quick >= 0 && sr::hud::Paused();
+        if (!paused_) everUnpaused = true;
+        const bool moved = retuning || now - lastIdxChange < std::chrono::seconds(3) || now < g_showUntil ||
+                           (inVeh && g_wheelHeld.load());
+        const bool menuOpen = hudSeen ? quick == 1 && !sr::hud::Paused() : moved && !(paused_ && everUnpaused);
+        if (g_cfg.logRadio && !hudSeen && inVeh) {
+            static std::uint32_t lastLogged = 0;
+            if (const auto vk = g_lastPress.load(); vk != lastLogged) {
+                char b[64];
+                std::snprintf(b, sizeof(b), "pressed vk 0x%02x (paused %d)", vk, paused_ ? 1 : 0);
+                Log(b);
+                lastLogged = vk;
+            }
+        }
         // Until it has, record what would tell the wheel apart on this build: the HUD table and the held controls.
         if (g_cfg.logRadio && !hudSeen && inVeh) {
             static std::string lastHeld;
@@ -446,12 +465,23 @@ void ScriptMain() {
         if (const auto n = g_keyNext.exchange(0); n && onAir && g_live) { sr::media::Send(sr::media::Cmd::Next); sr::ui::Pressed(sr::ui::Control::Next); }
         if (const auto n = g_keyPrev.exchange(0); n && onAir && g_live) { sr::media::Send(sr::media::Cmd::Previous); sr::ui::Pressed(sr::ui::Control::Previous); }
         {
-            sr::ui::Frame f;
+    // Tuning to us, or a new song while tuned, shows the panel for a few seconds even without a wheel signal.
+        {
+            static bool wasSelected = false;
+            static std::string shownSong;
+            const bool sel = realStation ? tuned : onAir;
+            const std::string song = sel && t.present ? t.title + "|" + t.artist : std::string();
+            if (inVeh && sel && (!wasSelected || song != shownSong)) g_showUntil = now + std::chrono::seconds(6);
+            wasSelected = sel;
+            shownSong = song;
+        }
+        sr::ui::Frame f;
             f.menuOpen = menuOpen && !dead;
             f.selected = realStation ? tuned : onAir;
             f.realStation = realStation;
             f.pad = g_usePad.load();
-            const bool pad = menuOpen && !dead && f.selected;
+            // A panel that popped up by itself must not take the pad away while driving.
+        const bool pad = menuOpen && !dead && f.selected && (hudSeen || g_wheelHeld.load());
             g_padControls.store(pad);
             if (pad && SHVI_API_HAS(shvi::api(), input_block)) shvi::api()->input_block(SHVI_INPUT_BLOCK_PAD_NAV);
             f.track = &t;
