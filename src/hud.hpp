@@ -16,6 +16,8 @@ bool Init();
 // Adopts a verified 1.0.2.1 game image base (e.g. Tequila Native tequila.exe).
 bool Adopt(std::uintptr_t base);
 bool Known();
+// One line about the HUD table (entries, visible ones), for the log when the radio list is never seen.
+std::string Diag();
 // -1 unknown, 0 hidden, 1 shown.
 int Visible(std::uint32_t hash);
 // True while a pause, map or frontend screen is up (the radio menu cannot be).

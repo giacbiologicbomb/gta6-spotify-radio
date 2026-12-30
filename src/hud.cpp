@@ -150,6 +150,16 @@ std::vector<std::uint32_t> VisibleList() {
     return out;
 }
 
+std::string Diag() {
+    std::uint64_t entries = 0;
+    std::size_t count = 0;
+    const bool table = g_base && Table(&entries, &count);
+    char b[128];
+    std::snprintf(b, sizeof(b), "hud diag: table %d, entries %zu, visible %zu", table ? 1 : 0, table ? count : 0,
+                  VisibleList().size());
+    return b;
+}
+
 std::string Describe() {
     if (g_base) return "hud: reading " + g_name;
     if (!g_name.empty()) return "hud: " + g_name + " is another game build; the radio menu is guessed from the station index";

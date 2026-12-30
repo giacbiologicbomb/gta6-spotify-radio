@@ -263,8 +263,38 @@ void ScriptMain() {
         if (idx != lastIdx) lastIdxChange = now;
         // The radio list shows: the game's quick select HUD (this build), else a guess from the station index moving.
         const int quick = sr::hud::Visible(sr::hud::kQuickSelect);
-        const bool menuOpen = quick >= 0 ? quick == 1 && !sr::hud::Paused()
-                                         : retuning || now - lastIdxChange < std::chrono::seconds(3);
+        // Some builds (Suspect Native) read "closed" forever, so the HUD is trusted only once it has said "open".
+        static bool hudSeen = false;
+        if (quick == 1) hudSeen = true;
+        const bool moved = retuning || now - lastIdxChange < std::chrono::seconds(3);
+        const bool menuOpen = hudSeen ? quick == 1 && !sr::hud::Paused() : moved && !(quick >= 0 && sr::hud::Paused());
+        // Until it has, record what would tell the wheel apart on this build: the HUD table and the held controls.
+        if (g_cfg.logRadio && !hudSeen && inVeh) {
+            static std::string lastHeld;
+            static auto lastDiag = now - std::chrono::seconds(60);
+            std::string held;
+            for (const char* a : {"INPUT_OPEN_WHEEL_MENU", "INPUT_SELECT_ITEM_WHEEL", "INPUT_SELECT_NEXT_WHEEL",
+                                  "INPUT_VEH_RADIO_WHEEL", "INPUT_VEH_SELECT_RADIO", "INPUT_VEH_NEXT_RADIO",
+                                  "INPUT_SELECT_WEAPON", "INPUT_VEH_SELECT_NEXT_WEAPON", "INPUT_CHARACTER_WHEEL"}) {
+                std::uint32_t h = 0;   // the game's action hash (joaat of the lower-cased name)
+                for (const char* c = a; *c; ++c) {
+                    h += static_cast<std::uint32_t>(*c >= 'A' && *c <= 'Z' ? *c + 32 : *c);
+                    h += h << 10;
+                    h ^= h >> 6;
+                }
+                h += h << 3;
+                h ^= h >> 11;
+                h += h << 15;
+                if (N::PAD::IS_CONTROL_PRESSED(0, h))
+                    held += std::string(" ") + a;
+            }
+            if (held != lastHeld) Log("controls held:" + (held.empty() ? std::string(" -") : held));
+            lastHeld = held;
+            if (now - lastDiag > std::chrono::seconds(30)) {
+                lastDiag = now;
+                Log(sr::hud::Diag());
+            }
+        }
         if (g_cfg.logRadio && menuOpen != lastMenu) Log(menuOpen ? "radio list open" : "radio list closed");
         lastMenu = menuOpen;
         if (g_cfg.logRadio && sr::hud::Known() && now - lastHudScan > std::chrono::milliseconds(300)) {
