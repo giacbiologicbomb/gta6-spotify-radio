@@ -130,8 +130,20 @@ std::string StationName(const sr::media::Track& t) {
     return (t.app.empty() ? std::string("Spotify") : t.app) + " Radio";
 }
 
+// The radio list is open on our station: the pad's d-pad and A drive Spotify (and are kept from the game).
+std::atomic<bool> g_padControls{false};
+
 void OnKey(std::uint32_t vk, int down, void*) {
     if (!down) return;
+    if (vk >= VK_GAMEPAD_A && vk <= VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT) {   // DualSense: A = Cross
+        if (!g_padControls.load()) return;
+        if (vk == VK_GAMEPAD_DPAD_RIGHT) g_keyNext.fetch_add(1);
+        else if (vk == VK_GAMEPAD_DPAD_LEFT) g_keyPrev.fetch_add(1);
+        else if (vk == VK_GAMEPAD_DPAD_UP) g_keyVolUp.fetch_add(1);
+        else if (vk == VK_GAMEPAD_DPAD_DOWN) g_keyVolDown.fetch_add(1);
+        else if (vk == VK_GAMEPAD_A) g_keyStop.fetch_add(1);
+        return;
+    }
     if (vk == g_cfg.keyNext) g_keyNext.fetch_add(1);
     else if (vk == g_cfg.keyPrevious) g_keyPrev.fetch_add(1);
     else if (vk == g_cfg.keyCard) g_keyCard.fetch_add(1);
@@ -401,6 +413,9 @@ void ScriptMain() {
             f.menuOpen = menuOpen && !dead;
             f.selected = realStation ? tuned : onAir;
             f.realStation = realStation;
+            const bool pad = menuOpen && !dead && f.selected;
+            g_padControls.store(pad);
+            if (pad && SHVI_API_HAS(shvi::api(), input_block)) shvi::api()->input_block(SHVI_INPUT_BLOCK_PAD_NAV);
             f.track = &t;
             f.volume = g_cfg.volume;
             f.stationName = realStation ? (g_cfg.stationName.empty() ? std::string("Spotify") : g_cfg.stationName)

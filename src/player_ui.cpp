@@ -117,7 +117,7 @@ inline float Cap(sv::Ui& ui, std::string_view key, float x, float y, float p) {
     return x + w + 4;
 }
 
-inline float PanelHeight(const media::Track& t) { return 96 + (t.durationMs > 0 ? 44 : 0) + 26 + 22 + 24; }
+inline float PanelHeight(const media::Track& t) { return 96 + (t.durationMs > 0 ? 44 : 0) + 26 + 22 + 24 + 28; }
 
 // The player under the game's station lines. `a` 0..1 fades it in and lifts it into place.
 inline sv::Rect Panel(sv::Ui& ui, const Frame& f, const Keys& keys, float a, std::uint64_t nowMs, const Art& art,
@@ -179,6 +179,8 @@ inline sv::Rect Panel(sv::Ui& ui, const Frame& f, const Keys& keys, float a, std
     float vx = Cap(ui, keys.volDown, box.x + 70, y - 3, pulse(Control::VolumeDown));
     Cap(ui, keys.volUp, box.Right() - 70 - CapWidth(ui, keys.volUp), y - 3, pulse(Control::VolumeUp));
     Track(ui, {vx + 8, y, box.Right() - 70 - CapWidth(ui, keys.volUp) - vx - 20, 20}, f.volume);
+    Label(ui, "D-PAD: SKIP AND VOLUME     CROSS: PLAY / PAUSE", box.CenterX(), y + 28, GameType(0.30f), White(0.70f),
+          sv::Align::Center);
     return box;
 }
 
