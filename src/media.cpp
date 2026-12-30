@@ -68,6 +68,12 @@ bool EndsWithI(const std::string& s, const std::string& suffix) {
 
 // "Spotify.exe" -> "Spotify"; "C:\x\Foo.exe" -> "Foo"; "Pub.App_hash!Spotify" -> "Spotify".
 std::string DisplayName(const std::string& appId) {
+    const std::string low = Lower(appId);
+    if (low.find("308046b0af4a39cb") != std::string::npos || low.find("e7cf176e110c211b") != std::string::npos ||
+        low.find("firefox") != std::string::npos)
+        return "Firefox";
+    if (low == "chrome" || low.find("chrome.") == 0) return "Chrome";
+    if (low == "msedge" || low.find("msedge") != std::string::npos) return "Edge";
     std::string s = appId;
     const auto slash = s.find_last_of("\\/");
     if (slash != std::string::npos) s = s.substr(slash + 1);
@@ -85,7 +91,13 @@ std::wstring ExeName(const std::string& appId) {
         if (slash != std::string::npos) s = s.substr(slash + 1);
         return std::wstring(winrt::to_hstring(s));
     }
-    if (Lower(appId).find("spotify") != std::string::npos) return L"Spotify.exe";  // Microsoft Store Spotify
+    const std::string low = Lower(appId);
+    if (low.find("spotify") != std::string::npos) return L"Spotify.exe";  // Microsoft Store Spotify
+    if (low.find("308046b0af4a39cb") != std::string::npos || low.find("e7cf176e110c211b") != std::string::npos ||
+        low.find("firefox") != std::string::npos)
+        return L"firefox.exe";
+    if (low == "chrome" || low.find("chrome.") == 0) return L"chrome.exe";
+    if (low == "msedge" || low.find("msedge") != std::string::npos) return L"msedge.exe";
     return {};
 }
 
@@ -247,7 +259,9 @@ struct Worker {
                 if (auto s = mgr->GetCurrentSession()) found = s;
             } else {
                 for (const auto& s : mgr->GetSessions()) {
-                    if (Lower(winrt::to_string(s.SourceAppUserModelId())).find(match) != std::string::npos) {
+                    const std::string sid = winrt::to_string(s.SourceAppUserModelId());
+                    if (Lower(sid).find(match) != std::string::npos ||
+                        Lower(DisplayName(sid)).find(match) != std::string::npos) {
                         found = s;
                         break;
                     }
