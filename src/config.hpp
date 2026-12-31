@@ -19,6 +19,9 @@ struct Settings {
     bool gameStation = true;                // a real station on the game's wheel, through the game's audio
     bool albumArt = true;                   // its wheel tile shows the song's cover (else the Spotify icon)
     int cardMs = 6000;
+    std::string panelPos = "right";         // right, left, top-right, top-left, bottom-right, bottom-left, center
+    int panelX = -1;                        // optional 1920x1080 X override (-1 = use panel_pos)
+    int panelY = -1;                        // optional 1920x1080 Y override (-1 = use panel_pos)
 
     // [keys] Windows virtual-key codes (decimal or 0x hex)
     std::uint32_t keyNext = 0xDD;           // ]

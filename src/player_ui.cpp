@@ -131,46 +131,49 @@ inline void Glyph(sv::Ui& ui, const Button& b, float x, float y) {
 }
 
 inline float PanelHeight(const media::Track& t) { return 118 + (t.durationMs > 0 ? 40 : 0) + 44 + 66; }
+inline float SidePanelHeight(const media::Track& t) { return 38 + 14 + 92 + (t.durationMs > 0 ? 34 : 0) + 40 + 12 + 38 + 36 + 10; }
 
-// The player under the game's station lines, centred like them. `a` 0..1 fades it in and lifts it into place.
+struct PromptItem {
+    const char* label;
+    Button one, two;
+    sv::Color color;
+};
+
+inline void DrawPromptRow(sv::Ui& ui, const PromptItem* items, int count, float centerX, float y, bool outlined) {
+    constexpr float kGap = 22;
+    float w = -kGap;
+    for (int i = 0; i < count; ++i) {
+        const PromptItem& p = items[i];
+        for (const Button* b : {&p.one, &p.two})
+            if (ButtonWidth(ui, *b) > 0) w += ButtonWidth(ui, *b) + 8;
+        w += ui.TextWidth(p.label, GameType(0.32f)) + kGap;
+    }
+    float x = std::round(centerX - w / 2);
+    for (int i = 0; i < count; ++i) {
+        const PromptItem& p = items[i];
+        for (const Button* b : {&p.one, &p.two}) {
+            if (ButtonWidth(ui, *b) <= 0) continue;
+            Glyph(ui, *b, x, y);
+            x += ButtonWidth(ui, *b) + 8;
+        }
+        if (outlined)
+            Text(ui, p.label, x, y, 0.32f, p.color);
+        else
+            ui.DrawText(p.label, x, y, GameType(0.32f), p.color);
+        x += ui.TextWidth(p.label, GameType(0.32f)) + kGap;
+    }
+}
+
+// Player panel: side card by default (right side, clear of both the center weapon wheel and top radio wheel),
+// or classic centered radio-wheel layout when panel_pos = center.
 inline sv::Rect Panel(sv::Ui& ui, const Frame& f, const Keys& keys, float a, std::uint64_t nowMs, const Art& art,
                       const Motion& m) {
     const media::Track& t = *f.track;
-    const sv::Rect box{kCenterX - kPanelW / 2, std::round(kPanelY + 8 + (1 - a) * 10), kPanelW, PanelHeight(t)};
-    sv::ScopedOpacity fade(ui, a);
     const auto& P = m.pulse;
     auto pulse = [&](Control c) { return P[static_cast<int>(c)]; };
-    float y = box.y + 4;
-
-    const sv::Rect cover{kCenterX - 54, y, 108, 108};
-    ui.FillRect({cover.x - 4, cover.y - 4, cover.w + 8, cover.h + 8}, White(1));
-    Artwork(ui, cover, art);
-    y += 118;
-
-    if (t.durationMs > 0) {
-        const std::int64_t pos = t.PositionNow(nowMs);
-        Slider(ui, kCenterX - 130, y + 10, 260, static_cast<float>(pos) / static_cast<float>(t.durationMs));
-        Text(ui, Time(pos), kCenterX - 144, y, 0.30f, White(1), sv::Align::Right);
-        Text(ui, "-" + Time(t.durationMs - pos), kCenterX + 144, y, 0.30f);
-        y += 40;
-    }
-
-    // Volume, the same slider between its two keys.
-    const Button down{f.pad ? "chevron-down" : nullptr, keys.volDown, pulse(Control::VolumeDown)};
-    const Button up{f.pad ? "chevron-up" : nullptr, keys.volUp, pulse(Control::VolumeUp)};
-    Glyph(ui, down, kCenterX - 108 - ButtonWidth(ui, down), y);
-    Slider(ui, kCenterX - 96, y + 11, 192, f.volume);
-    Glyph(ui, up, kCenterX + 108, y);
-    y += 44;
-
-    // One centred row of prompts, as beside the wheel ("SPEGNI"). Shuffle and repeat turn green when on.
-    struct Prompt {
-        const char* label;
-        Button one, two;
-        sv::Color color;
-    };
     auto state = [](bool on, bool usable) { return !usable ? White(0.35f) : on ? kSpotify : White(1); };
-    const Prompt prompts[] = {
+
+    const PromptItem prompts[] = {
         {"SKIP", {f.pad ? "chevron-left" : nullptr, keys.prev, pulse(Control::Previous)},
          {f.pad ? "chevron-right" : nullptr, keys.next, pulse(Control::Next)}, White(1)},
         {t.playing ? "PAUSE" : "PLAY", {f.pad ? "x" : nullptr, keys.playPause, pulse(Control::PlayPause)}, {}, White(1)},
@@ -178,23 +181,102 @@ inline sv::Rect Panel(sv::Ui& ui, const Frame& f, const Keys& keys, float a, std
          state(t.shuffle, t.canShuffle)},
         {t.repeat == 1 ? "REPEAT 1" : "REPEAT", {nullptr, f.pad ? std::string_view{} : keys.repeat, pulse(Control::Repeat)},
          {}, state(t.repeat != 0, t.canRepeat)}};
-    constexpr float kGap = 24;
-    float w = -kGap;
-    for (const Prompt& p : prompts) {
-        for (const Button* b : {&p.one, &p.two})
-            if (ButtonWidth(ui, *b) > 0) w += ButtonWidth(ui, *b) + 8;
-        w += ui.TextWidth(p.label, GameType(0.34f)) + kGap;
-    }
-    float x = std::round(kCenterX - w / 2);
-    for (const Prompt& p : prompts) {
-        for (const Button* b : {&p.one, &p.two}) {
-            if (ButtonWidth(ui, *b) <= 0) continue;
-            Glyph(ui, *b, x, y + 14);
-            x += ButtonWidth(ui, *b) + 8;
+
+    const bool centered = (f.panelPos == "center" && f.panelX < 0 && f.panelY < 0);
+    if (centered) {
+        const sv::Rect box{kCenterX - kPanelW / 2, std::round(kPanelY + 8 + (1 - a) * 10), kPanelW, PanelHeight(t)};
+        sv::ScopedOpacity fade(ui, a);
+        float y = box.y + 4;
+
+        const sv::Rect cover{kCenterX - 54, y, 108, 108};
+        ui.FillRect({cover.x - 4, cover.y - 4, cover.w + 8, cover.h + 8}, White(1));
+        Artwork(ui, cover, art);
+        y += 118;
+
+        if (t.durationMs > 0) {
+            const std::int64_t pos = t.PositionNow(nowMs);
+            Slider(ui, kCenterX - 130, y + 10, 260, static_cast<float>(pos) / static_cast<float>(t.durationMs));
+            Text(ui, Time(pos), kCenterX - 144, y, 0.30f, White(1), sv::Align::Right);
+            Text(ui, "-" + Time(t.durationMs - pos), kCenterX + 144, y, 0.30f);
+            y += 40;
         }
-        Text(ui, p.label, x, y + 14, 0.34f, p.color);
-        x += ui.TextWidth(p.label, GameType(0.34f)) + kGap;
+
+        const Button down{f.pad ? "chevron-down" : nullptr, keys.volDown, pulse(Control::VolumeDown)};
+        const Button up{f.pad ? "chevron-up" : nullptr, keys.volUp, pulse(Control::VolumeUp)};
+        Glyph(ui, down, kCenterX - 108 - ButtonWidth(ui, down), y);
+        Slider(ui, kCenterX - 96, y + 11, 192, f.volume);
+        Glyph(ui, up, kCenterX + 108, y);
+        y += 44;
+
+        DrawPromptRow(ui, prompts, 4, kCenterX, y + 14, true);
+        return box;
     }
+
+    // Side / corner card matching the game's weapon-wheel & vehicle-card design language.
+    constexpr float kSideW = 440;
+    constexpr float kMargin = 44;
+    const float h = SidePanelHeight(t);
+    const std::string& pos = f.panelPos;
+    const bool isLeft = (pos == "left" || pos == "top-left" || pos == "bottom-left");
+    float bx = isLeft ? kMargin : (1920.0f - kMargin - kSideW);
+    float by = 300.0f;
+    if (pos == "top-right" || pos == "top-left") by = kMargin;
+    else if (pos == "bottom-right" || pos == "bottom-left") by = 1080.0f - kMargin - h;
+    if (f.panelX >= 0) bx = static_cast<float>(f.panelX);
+    if (f.panelY >= 0) by = static_cast<float>(f.panelY);
+    bx = std::clamp(bx, 0.0f, 1920.0f - kSideW);
+    by = std::clamp(by, 0.0f, 1080.0f - h);
+    const float slideX = (isLeft ? -12.0f : 12.0f) * (1.0f - a);
+    const sv::Rect box{std::round(bx + slideX), std::round(by), kSideW, h};
+
+    sv::ScopedOpacity fade(ui, a);
+    // Plum header bar + translucent dark body + thin weapon-wheel border.
+    ui.FillRect({box.x, box.y, box.w, 38}, sv::Alpha(0x22222EFFu, 0.94f));
+    ui.FillRect({box.x, box.y + 38, box.w, box.h - 38}, sv::Alpha(0x0C0C14FFu, 0.80f));
+    const sv::Color border = White(0.16f);
+    ui.FillRect({box.x, box.y, box.w, 1}, border);
+    ui.FillRect({box.x, box.y + box.h - 1, box.w, 1}, border);
+    ui.FillRect({box.x, box.y, 1, box.h}, border);
+    ui.FillRect({box.x + box.w - 1, box.y, 1, box.h}, border);
+
+    const std::string hdr = f.stationName.empty() ? std::string("SPOTIFY") : Upper(f.stationName);
+    ui.DrawText(hdr, box.x + 16, box.y + 7, GameType(0.32f), White(0.75f));
+    ui.DrawText(t.playing ? "PLAYING" : "PAUSED", box.x + box.w - 16, box.y + 9, GameType(0.28f),
+                t.playing ? kSpotify : White(0.50f), sv::Align::Right);
+
+    float y = box.y + 38 + 14;
+    const sv::Rect cover{box.x + 16, y, 80, 80};
+    ui.FillRect({cover.x - 2, cover.y - 2, cover.w + 4, cover.h + 4}, White(1));
+    Artwork(ui, cover, art);
+    const float tx = box.x + 110, tw = box.w - 126;
+    ui.DrawText(ui.Truncate(Upper(t.title), tw, GameType(0.38f)), tx, y + 6, GameType(0.38f), White(1));
+    ui.DrawText(ui.Truncate(Upper(t.artist), tw, GameType(0.31f)), tx, y + 44, GameType(0.31f), White(0.72f));
+    y += 92;
+
+    if (t.durationMs > 0) {
+        const std::int64_t posMs = t.PositionNow(nowMs);
+        ui.DrawText(Time(posMs), box.x + 16, y, GameType(0.28f), White(0.85f));
+        Slider(ui, box.x + 76, y + 9, box.w - 156, static_cast<float>(posMs) / static_cast<float>(t.durationMs));
+        ui.DrawText("-" + Time(t.durationMs - posMs), box.x + box.w - 16, y, GameType(0.28f), White(0.85f),
+                    sv::Align::Right);
+        y += 34;
+    }
+
+    const Button down{f.pad ? "chevron-down" : nullptr, keys.volDown, pulse(Control::VolumeDown)};
+    const Button up{f.pad ? "chevron-up" : nullptr, keys.volUp, pulse(Control::VolumeUp)};
+    const float dw = ButtonWidth(ui, down), uw = ButtonWidth(ui, up);
+    Glyph(ui, down, box.x + 16, y);
+    Slider(ui, box.x + 16 + dw + 12, y + 11, box.w - 32 - dw - uw - 24, f.volume);
+    Glyph(ui, up, box.x + box.w - 16 - uw, y);
+    y += 40;
+
+    ui.FillRect({box.x + 16, y, box.w - 32, 1}, White(0.10f));
+    y += 12;
+
+    const float cx = box.x + box.w * 0.5f;
+    DrawPromptRow(ui, prompts, 2, cx, y, false);
+    y += 38;
+    DrawPromptRow(ui, prompts + 2, 2, cx, y, false);
     return box;
 }
 

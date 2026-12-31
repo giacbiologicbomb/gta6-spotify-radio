@@ -107,10 +107,17 @@ static void TestConfig() {
     CHECK(d.appMatch == e.appMatch && d.keyNext == e.keyNext && d.volume == e.volume && d.offIndex == e.offIndex &&
           d.carTone == e.carTone && d.fadeMs == e.fadeMs && d.stationName == e.stationName);
 
+    CHECK(d.panelPos == "right" && d.panelX == -1 && d.panelY == -1);
+
+    // Panel placement presets and coordinates.
+    sr::Settings p;
+    sr::ParseSettings("[station]\npanel_pos = left\npanel_x = 120\npanel_y = 260\n", p);
+    CHECK(p.panelPos == "left" && p.panelX == 120 && p.panelY == 260);
+
     // Bad values keep the default.
     sr::Settings b;
-    sr::ParseSettings("[keys]\nnext = banana\n[audio]\nvolume = loud\n", b);
-    CHECK(b.keyNext == 0xDD && b.volume == 0.85f);
+    sr::ParseSettings("[keys]\nnext = banana\n[audio]\nvolume = loud\n[station]\npanel_pos = mars\npanel_x = 9999\n", b);
+    CHECK(b.keyNext == 0xDD && b.volume == 0.85f && b.panelPos == "right" && b.panelX == -1);
 }
 
 int main() {

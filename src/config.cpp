@@ -69,6 +69,17 @@ int ParseSettings(const std::string& text, Settings& s) {
         else if (key == "station.game_station") ok = ParseBool(v, s.gameStation);
         else if (key == "station.album_art") ok = ParseBool(v, s.albumArt);
         else if (key == "station.card_ms") ok = ParseInt(v, n) && n >= 0 && (s.cardMs = static_cast<int>(n), true);
+        else if (key == "station.panel_pos" || key == "ui.panel_pos") {
+            const std::string p = Lower(v);
+            if (p == "right" || p == "left" || p == "top-right" || p == "top-left" ||
+                p == "bottom-right" || p == "bottom-left" || p == "center") {
+                s.panelPos = p;
+                ok = true;
+            }
+        } else if (key == "station.panel_x" || key == "ui.panel_x")
+            ok = ParseInt(v, n) && n >= -1 && n <= 1920 && (s.panelX = static_cast<int>(n), true);
+        else if (key == "station.panel_y" || key == "ui.panel_y")
+            ok = ParseInt(v, n) && n >= -1 && n <= 1080 && (s.panelY = static_cast<int>(n), true);
         else if (key == "keys.next") ok = ParseInt(v, n) && n > 0 && n < 256 && (s.keyNext = static_cast<std::uint32_t>(n), true);
         else if (key == "keys.previous") ok = ParseInt(v, n) && n > 0 && n < 256 && (s.keyPrevious = static_cast<std::uint32_t>(n), true);
         else if (key == "keys.card") ok = ParseInt(v, n) && n > 0 && n < 256 && (s.keyCard = static_cast<std::uint32_t>(n), true);
@@ -110,6 +121,12 @@ std::string DefaultIni() {
            "; album_art: the station's tile on the wheel shows the song's cover.\n"
            "album_art = 1\n"
            "card_ms = 6000\n"
+           "; Where to place the player panel (avoids overlapping the center weapon wheel):\n"
+           "; right, left, top-right, top-left, bottom-right, bottom-left, center\n"
+           "panel_pos = right\n"
+           "; Optional exact position in 1920x1080 coordinates (-1 uses panel_pos).\n"
+           "panel_x = -1\n"
+           "panel_y = -1\n"
            "\n"
            "[keys]\n"
            "; Windows virtual-key codes. 0xDD = ], 0xDB = [, 0xDC = \\, 0xDE = '\n"

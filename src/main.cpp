@@ -488,6 +488,9 @@ void ScriptMain() {
             f.volume = g_cfg.volume;
             f.stationName = realStation ? (g_cfg.stationName.empty() ? std::string("Spotify") : g_cfg.stationName)
                                         : StationName(t);
+            f.panelPos = g_cfg.panelPos;
+            f.panelX = g_cfg.panelX;
+            f.panelY = g_cfg.panelY;
             sr::ui::Draw(f);
         }
 
@@ -531,10 +534,15 @@ void ScriptMain() {
             // otherwise the app is the player's own business and stays untouched.
             const bool keepSource = onAir || pausePending != Clock::time_point{} || !g_cfg.pauseWhenOff && wePlayed ||
                                     now - offSince < std::chrono::milliseconds(g_cfg.fadeMs + 300);
+            static Clock::time_point lastSourcePresent;
             if (now - lastSource > std::chrono::milliseconds(250)) {
                 lastSource = now;
-                if (keepSource && t.present) sr::audio::SetSource(t.pid, ExeFromAppId(t.appId), t.playing);
-                else sr::audio::SetSource(0, L"", false);
+                if (keepSource && t.present) {
+                    lastSourcePresent = now;
+                    sr::audio::SetSource(t.pid, ExeFromAppId(t.appId), t.playing);
+                } else if (!keepSource || now - lastSourcePresent > std::chrono::milliseconds(1500)) {
+                    sr::audio::SetSource(0, L"", false);
+                }
             }
             if (now - lastStatus > std::chrono::seconds(2)) {
                 lastStatus = now;

@@ -43,7 +43,7 @@ constexpr std::int64_t kHeartbeatTimeoutMs = 300;
 constexpr std::int64_t kScanEveryMs = 1000;
 constexpr std::int64_t kVolumeStepMs = 50;            // VolumeOnly: 20 steps a second
 constexpr std::int64_t kStatusEveryMs = 250;
-constexpr std::int64_t kSilentFallbackMs = 2500;      // muted + playing + silent capture -> VolumeOnly
+constexpr std::int64_t kSilentFallbackMs = 8000;      // muted + playing + silent capture -> VolumeOnly
 constexpr std::int64_t kNoAudioMs = 5000;             // no session + playing + silent -> NoAudio
 constexpr std::int64_t kPipelineGraceMs = 1500;       // render/capture down this long -> unmute the app
 constexpr std::int64_t kRetryMs = 1000;
@@ -56,12 +56,12 @@ constexpr float kDuckVolume = 0.0001f;                   // the app's session vo
 constexpr float kLoudRms = 3.0e-5f;                       // about -90 dBFS (compensated): anything above is "not silent"
 // The session volume applies before the loopback tap (measured: at 1e-4 the float capture is the signal 10000x
 // smaller, exact; mute or 0 deliver no packets), so captured samples are multiplied by 1 / the volume set.
-constexpr float kPeakMax = 2.0f;                          // a compensated packet louder: the volume is not where we think
-constexpr std::int64_t kHoldPlayingMs = 700;              // after lowering a playing app: Windows ramps it, don't feed
-constexpr std::int64_t kHoldPausedMs = 150;               // lowered while paused: nothing to ramp
-constexpr std::int64_t kGateHoldMs = 300;                 // after a gated packet
-constexpr std::int64_t kStallMs = 70;                     // the hook read nothing for this long: we play it
-constexpr float kMixRampFrames = 120.0f * kFramesPerMs;   // the crossfade between the game and our output
+constexpr float kPeakMax = 8.0f;                          // un-ducked 10000x blasts are >>8; hot tracks/transients stay below
+constexpr std::int64_t kHoldPlayingMs = 180;              // after lowering a playing app: Windows ramps in ~30-100 ms
+constexpr std::int64_t kHoldPausedMs = 100;               // lowered while paused: nothing to ramp
+constexpr std::int64_t kGateHoldMs = 80;                  // brief hold after a gated packet
+constexpr std::int64_t kStallMs = 35;                     // the hook read nothing for this long: direct output takes over
+constexpr float kMixRampFrames = 50.0f * kFramesPerMs;    // fast crossfade between the game and our output
 
 std::int64_t NowMs() {
     using namespace std::chrono;
@@ -763,9 +763,16 @@ void Worker::PumpCapture(std::int64_t now) {
             nextScan_ = std::min(nextScan_, now);
             continue;
         }
+        if (raw && peak > 1.5f) {
+            const size_t n = static_cast<size_t>(frames) * kChannels;
+            for (size_t i = 0; i < n; ++i) scratch_[i] = std::clamp(scratch_[i], -1.5f, 1.5f);
+        }
         const double meanSq = energy / (static_cast<double>(frames) * kChannels);
         rmsPow_ = rmsPow_ * 0.9 + meanSq * 0.1;
-        if (std::sqrt(meanSq) > kLoudRms) lastLoud_ = now;
+        if (std::sqrt(meanSq) > kLoudRms) {
+            lastLoud_ = now;
+            silenceRetried_ = false;
+        }
         if (now < holdUntil_) continue;   // the volume ramp after lowering: not fed anywhere
         if (sink_) {
             if (feeding_) {
@@ -963,7 +970,7 @@ void Worker::Tick(std::int64_t now) {
             Scan(up, false);
             // A capture opened before the app had any sound stream may not pick up the stream it opens later:
             // start the capture again when the app's first session shows up.
-            if (sessionsFound_ > 0 && prevSessions_ == 0 && capture_) {
+            if (sessionsFound_ > 0 && prevSessions_ == 0 && capture_ && now - lastLoud_ > 2000) {
                 CloseCapture();
                 capRetryAt_ = now;
                 lastLoud_ = now;

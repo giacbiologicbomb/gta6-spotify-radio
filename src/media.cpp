@@ -102,7 +102,7 @@ std::wstring ExeName(const std::string& appId) {
 }
 
 // The process with this exe name whose parent is not also this exe (the main process). 0 if none.
-std::uint32_t FindMainPid(const std::wstring& exe) {
+std::uint32_t FindMainPid(const std::wstring& exe, std::uint32_t preferPid = 0) {
     if (exe.empty()) return 0;
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return 0;
@@ -119,6 +119,10 @@ std::uint32_t FindMainPid(const std::wstring& exe) {
     CloseHandle(snap);
     std::set<DWORD> pids;
     for (const P& p : found) pids.insert(p.pid);
+    if (preferPid != 0) {
+        for (const P& p : found)
+            if (p.pid == preferPid && !pids.count(p.parent)) return p.pid;
+    }
     for (const P& p : found)
         if (!pids.count(p.parent)) return p.pid;
     return 0;
@@ -455,7 +459,7 @@ struct Worker {
         Poll();
         if (now - lastPid >= kPidInterval) {
             lastPid = now;
-            pid = FindMainPid(exe);
+            pid = FindMainPid(exe, pid);
         }
     }
 

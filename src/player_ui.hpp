@@ -21,6 +21,9 @@ struct Frame {
     const media::Track* track = nullptr;
     float volume = 0.85f;      // 0..1
     std::string stationName;
+    std::string panelPos = "right";
+    int panelX = -1;
+    int panelY = -1;
 };
 
 // Writes the images out of the plugin's resources into dataDir\ui and loads them.
