@@ -162,6 +162,7 @@ void TextSetModel(u64 vtable);               // The Vault method: its object's v
 void TextSetName(const std::string& name);
 void TextSetSong(const std::string& title, const std::string& artist);
 void TextAnswerName(bool on);
+void TextAnswerVault(bool on);
 u32 TextNameKey();
 u64 TextNameRequests();
 u64 TextSongRequestsTuned();

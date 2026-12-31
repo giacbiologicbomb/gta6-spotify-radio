@@ -16,6 +16,7 @@ struct Options {
     std::wstring dataDir;          // the mod's data folder (logs nothing there; icon override may live there)
     std::string name = "Spotify";  // the station's name on the wheel
     bool albumArt = true;          // the wheel tile shows the song's cover (else the Spotify icon)
+    std::string nameMode = "vault"; // station name method: "vault" (native text table), "own", or "auto"
     void (*log)(const std::string&) = nullptr;   // thread-safe log sink (may be called from any thread)
 };
 

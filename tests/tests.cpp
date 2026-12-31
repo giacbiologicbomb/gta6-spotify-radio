@@ -108,16 +108,17 @@ static void TestConfig() {
           d.carTone == e.carTone && d.fadeMs == e.fadeMs && d.stationName == e.stationName);
 
     CHECK(d.panelPos == "right" && d.panelX == -1 && d.panelY == -1);
+    CHECK(d.nameMode == "vault" && !d.directOnPause);
 
-    // Panel placement presets and coordinates.
+    // Panel placement presets, station name mode, and direct_on_pause.
     sr::Settings p;
-    sr::ParseSettings("[station]\npanel_pos = left\npanel_x = 120\npanel_y = 260\n", p);
-    CHECK(p.panelPos == "left" && p.panelX == 120 && p.panelY == 260);
+    sr::ParseSettings("[station]\npanel_pos = left\npanel_x = 120\npanel_y = 260\nname_mode = own\n[audio]\ndirect_on_pause = 1\n", p);
+    CHECK(p.panelPos == "left" && p.panelX == 120 && p.panelY == 260 && p.nameMode == "own" && p.directOnPause);
 
     // Bad values keep the default.
     sr::Settings b;
-    sr::ParseSettings("[keys]\nnext = banana\n[audio]\nvolume = loud\n[station]\npanel_pos = mars\npanel_x = 9999\n", b);
-    CHECK(b.keyNext == 0xDD && b.volume == 0.85f && b.panelPos == "right" && b.panelX == -1);
+    sr::ParseSettings("[keys]\nnext = banana\n[audio]\nvolume = loud\ndirect_on_pause = maybe\n[station]\npanel_pos = mars\npanel_x = 9999\nname_mode = nope\n", b);
+    CHECK(b.keyNext == 0xDD && b.volume == 0.85f && b.panelPos == "right" && b.panelX == -1 && b.nameMode == "vault" && !b.directOnPause);
 }
 
 int main() {

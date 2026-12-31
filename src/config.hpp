@@ -18,6 +18,7 @@ struct Settings {
     bool showCard = true;                   // Now Playing toast on tune-in and on each new track
     bool gameStation = true;                // a real station on the game's wheel, through the game's audio
     bool albumArt = true;                   // its wheel tile shows the song's cover (else the Spotify icon)
+    std::string nameMode = "vault";         // station name method on the wheel: vault (native table), own, auto
     int cardMs = 6000;
     std::string panelPos = "right";         // right, left, top-right, top-left, bottom-right, bottom-left, center
     int panelX = -1;                        // optional 1920x1080 X override (-1 = use panel_pos)
@@ -42,6 +43,7 @@ struct Settings {
     float carTone = 0.7f;                   // 0 = clean, 1 = full car-speaker voicing
     float headphoneTone = 0.0f;             // the same, for the phone radio's headphones on foot
     int fadeMs = 600;
+    bool directOnPause = false;             // play via direct WASAPI while paused/in map/stalled (false: match game radio)
 
     // [debug]
     bool logRadio = true;                   // log radio index changes (to calibrate offIndex)

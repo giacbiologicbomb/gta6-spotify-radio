@@ -249,7 +249,9 @@ void ScriptMain() {
         // The pause menu (and map, frontend) stops the game's audio, so through the game the station would go
         // quiet. It is the Spotify app playing, not the game: while paused, the helper plays it straight out.
         const bool paused = realStation && sr::hud::Paused();
-        if (g_cfg.logRadio && paused != lastPaused) Log(paused ? "game paused: Spotify plays on directly" : "game resumed: Spotify back through the game");
+        if (g_cfg.logRadio && paused != lastPaused)
+            Log(paused ? (g_cfg.directOnPause ? "game paused: Spotify plays on directly" : "game paused")
+                       : (g_cfg.directOnPause ? "game resumed: Spotify back through the game" : "game resumed"));
         lastPaused = paused;
         const bool gameSink = realStation && sr::inject::Installed();
 
@@ -412,12 +414,15 @@ void ScriptMain() {
             // The game's font has no Japanese, Korean, Cyrillic...: the wheel gets them in Latin letters (the
             // panel draws the real text). Cached; the IME's kanji readings arrive a moment later and update it.
             const std::string ctx = t.title + t.artist + t.album;
-            const std::string wt = sr::romanize::Latin(t.title, ctx), wa = sr::romanize::Latin(t.artist, ctx);
+            const std::string stationLabel = g_cfg.stationName.empty() ? std::string("Spotify") : g_cfg.stationName;
+            std::string wt = sr::romanize::Latin(t.title, ctx), wa = sr::romanize::Latin(t.artist, ctx);
+            if (wt.empty() && wa.empty()) wt = stationLabel;
             if (wt != songTitle || wa != songArtist) {
                 songTitle = wt;
                 songArtist = wa;
                 sr::station::SetSong(songTitle, songArtist);
-                if (g_cfg.logRadio && (wt != t.title || wa != t.artist)) Log("wheel text in Latin: \"" + wt + "\" by \"" + wa + "\"");
+                if (g_cfg.logRadio && !t.title.empty() && (wt != t.title || wa != t.artist))
+                    Log("wheel text in Latin: \"" + wt + "\" by \"" + wa + "\"");
             }
             const std::wstring cover = g_cfg.albumArt ? t.artPath : std::wstring();
             if (cover != coverPath) {
@@ -519,8 +524,10 @@ void ScriptMain() {
             // and hands back when it plays again. Same music, same volume, a 120 ms crossfade.
             sr::audio::SetGameSink(gameSink);
             if (gameSink) {
-                // only while the player's own radio is on us: elsewhere the game rightly plays none of it
-                sr::audio::SetDirectTarget(!onAir || !(tuned || paused) ? -1.0f : paused ? 1.0f : 0.0f);
+                // Only use direct WASAPI fallback on pause/map/stall if explicitly enabled (direct_on_pause = 1).
+                // Default off: avoids sudden volume spikes when opening the map/pause menu.
+                const bool allowDirect = g_cfg.directOnPause && onAir && (tuned || paused);
+                sr::audio::SetDirectTarget(!allowDirect ? -1.0f : paused ? 1.0f : 0.0f);
                 sr::inject::SetGain(g_cfg.volume * (1.0f - sr::audio::DirectNow()));
                 const bool wasOn = p.gain > 0.0f;
                 p = sr::dsp::Params{};
@@ -596,6 +603,7 @@ extern "C" SHVI_PLUGIN_EXPORT int shvi_plugin_load(const shvi_api* a) {
             so.dataDir = g_dataDir;
             so.name = g_cfg.stationName.empty() ? "Spotify" : g_cfg.stationName;
             so.albumArt = g_cfg.albumArt;
+            so.nameMode = g_cfg.nameMode;
             so.log = &LogAny;
             sr::station::Start(so);
         }

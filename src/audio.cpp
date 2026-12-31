@@ -899,6 +899,10 @@ void Worker::Tick(std::int64_t now) {
         ringRead_ = ringCount_ = 0;
         renRetryAt_ = 0;   // our own output stays open in both: it covers the game's gaps
         readMovedAt_ = now;
+        if (sink_ && g.directTarget.load(std::memory_order_relaxed) < 0.0f) {
+            mix_ = mixTarget_ = 0.0f;
+            g.directNow.store(0.0f, std::memory_order_relaxed);
+        }
     }
 
     // mode (the game sink processes even with processing off in the settings: no DSP of ours runs then)

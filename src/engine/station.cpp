@@ -50,7 +50,7 @@ using namespace detail;
 //  2 auto: own key, and The Vault method if the wheel shows our station but never asks the lookup for our key
 //    (or the text object vtable cannot be learned). The outcome is kept in the clone page for the next load.
 constexpr int kNameOwn = 0, kNameVault = 1, kNameAuto = 2;
-int nameMode = kNameAuto;
+int nameMode = kNameVault;
 
 constexpr u32 GAME_TIMESTAMP = 0x6af783d4;
 
@@ -378,6 +378,7 @@ void SwitchToVault(uptr r, uptr clone, NameState* ns, const char* why) {
     g_nameMethod.store(kNameVault);
     if (g_ownActive.exchange(false)) SetRowKey(r, VAULT_KEY);
     TextAnswerName(false);
+    TextAnswerVault(true);
     if (CloneStateOk(clone)) WD(clone + CS_NAMEMODE, 2);
     ns->vaultTries = 0;
     ns->vaultNext = GetTickCount64();
@@ -389,9 +390,28 @@ void NameTick(uptr image, uptr clone, NameState* ns) {
     const ULONGLONG now = GetTickCount64();
     const int method = g_nameMethod.load();
     if (method == kNameVault) {
-        if (g_vaultObj.load() || ns->vaultTries >= 6 || now < ns->vaultNext) return;
+        if (const uptr row = FindRow(r, RC_HASH); row && D(row + 4) != VAULT_KEY) {
+            SetRowKey(r, VAULT_KEY);
+            Log("station name: restored VAULT_KEY on UI row");
+        }
+        if (const uptr obj = g_vaultObj.load()) {
+            const u64 cur = PtrOk(obj) ? Q(obj + 8) : 0;
+            if (cur == clone + NAME_OFF) return;
+            if (VaultTextObj(obj, clone) == obj) {
+                WQ(obj + 8, clone + NAME_OFF);
+                SetChanged(r);
+                Log("station name: re-applied label on The Vault's text object");
+                return;
+            }
+            g_vaultObj.store(0);
+            TextAnswerVault(true);
+            ns->vaultTries = 0;
+            ns->vaultNext = now;
+        }
+        if (ns->vaultTries >= 6 || now < ns->vaultNext) return;
         std::string err;
         if (SetRowKey(r, VAULT_KEY) && SetVaultName(clone, &err)) {
+            TextAnswerVault(false);
             SetChanged(r);
             return;
         }
@@ -419,7 +439,13 @@ void NameTick(uptr image, uptr clone, NameState* ns) {
         }
         return;
     }
-    if (g_ownConfirmed.load()) return;
+    if (g_ownConfirmed.load()) {
+        if (const uptr row = FindRow(r, RC_HASH); row && D(row + 4) != TextNameKey()) {
+            SetRowKey(r, TextNameKey());
+            Log("station name: restored own text key on UI row");
+        }
+        return;
+    }
     if (TextNameRequests() > ns->nameBase) {
         g_ownConfirmed.store(true);
         if (CloneStateOk(clone)) WD(clone + CS_NAMEMODE, 1);
@@ -525,6 +551,7 @@ void Run() {
     ns.since = GetTickCount64();
     const bool ownNow = method == kNameOwn && TextModelKnown();
     if (ownNow) TextAnswerName(true);
+    if (method == kNameVault) TextAnswerVault(true);
     const bool rowOk = Retry("UI row", 30, 2000, [&](std::string* err) {
         r = RadioObject(image);
         if (!r) { *err = "radio object gone"; return false; }
@@ -585,6 +612,9 @@ void Start(const Options& o) {
         return;
     }
     g_opts = o;
+    if (o.nameMode == "own") nameMode = kNameOwn;
+    else if (o.nameMode == "auto") nameMode = kNameAuto;
+    else nameMode = kNameVault;
     g_logFn.store(o.log);
     g_found.store(0);
     g_ready.store(false);
@@ -618,6 +648,7 @@ void Stop() {
     // on the wheel
     if (g_ownActive.exchange(false) && r) SetRowKey(r, VAULT_KEY);
     TextAnswerName(false);
+    TextAnswerVault(false);
     RestoreVaultName(clone);
     TextRemove();
     SilenceBlock();

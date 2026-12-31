@@ -80,6 +80,13 @@ int ParseSettings(const std::string& text, Settings& s) {
             ok = ParseInt(v, n) && n >= -1 && n <= 1920 && (s.panelX = static_cast<int>(n), true);
         else if (key == "station.panel_y" || key == "ui.panel_y")
             ok = ParseInt(v, n) && n >= -1 && n <= 1080 && (s.panelY = static_cast<int>(n), true);
+        else if (key == "station.name_mode") {
+            const std::string m = Lower(v);
+            if (m == "vault" || m == "own" || m == "auto") {
+                s.nameMode = m;
+                ok = true;
+            }
+        }
         else if (key == "keys.next") ok = ParseInt(v, n) && n > 0 && n < 256 && (s.keyNext = static_cast<std::uint32_t>(n), true);
         else if (key == "keys.previous") ok = ParseInt(v, n) && n > 0 && n < 256 && (s.keyPrevious = static_cast<std::uint32_t>(n), true);
         else if (key == "keys.card") ok = ParseInt(v, n) && n > 0 && n < 256 && (s.keyCard = static_cast<std::uint32_t>(n), true);
@@ -95,6 +102,7 @@ int ParseSettings(const std::string& text, Settings& s) {
         else if (key == "audio.hear_distance") ok = ParseFloat(v, s.hearDistance, 1, 200);
         else if (key == "audio.car_tone") ok = ParseFloat(v, s.carTone, 0, 1);
         else if (key == "audio.fade_ms") ok = ParseInt(v, n) && n >= 0 && n <= 10000 && (s.fadeMs = static_cast<int>(n), true);
+        else if (key == "audio.direct_on_pause") ok = ParseBool(v, s.directOnPause);
         else if (key == "debug.log_radio") ok = ParseBool(v, s.logRadio);
         if (ok) ++known;
     }
@@ -120,6 +128,8 @@ std::string DefaultIni() {
            "game_station = 1\n"
            "; album_art: the station's tile on the wheel shows the song's cover.\n"
            "album_art = 1\n"
+           "; name_mode: how the wheel gets the station name (vault = native text table, own, auto).\n"
+           "name_mode = vault\n"
            "card_ms = 6000\n"
            "; Where to place the player panel (avoids overlapping the center weapon wheel):\n"
            "; right, left, top-right, top-left, bottom-right, bottom-left, center\n"
@@ -153,6 +163,8 @@ std::string DefaultIni() {
            "; The same for the phone radio on foot (headphones).\n"
            "headphone_tone = 0\n"
            "fade_ms = 600\n"
+           "; 1: keep playing via direct Windows audio while the map/pause menu stops the game mixer (0: mute like game radio).\n"
+           "direct_on_pause = 0\n"
            "\n"
            "[debug]\n"
            "log_radio = 1\n";

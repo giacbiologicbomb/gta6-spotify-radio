@@ -47,7 +47,7 @@ std::atomic<uptr> g_origTitle{0}, g_origArtist{0}, g_origResolve{0};
 std::atomic<int> g_inflight[3];
 std::atomic<uptr> g_data{0};
 std::atomic<u64> g_vt{0};
-std::atomic<bool> g_songsOn{false}, g_answerName{false}, g_hooksOn{false};
+std::atomic<bool> g_songsOn{false}, g_answerName{false}, g_answerVault{false}, g_hooksOn{false};
 std::atomic<u64> g_nameReqs{0}, g_songReqsTuned{0}, g_resolveCalls{0}, g_early{0};
 std::atomic<u32> g_earlyState{0};
 u32 g_tk = 0, g_ak = 0, g_nk = 0;   // set before the hooks go in, read-only after
@@ -168,6 +168,10 @@ uptr ResolveHook(uptr ctx, u32 key, uptr flag, uptr out) {
     if (key == g_nk) {
         g_nameReqs.fetch_add(1, std::memory_order_relaxed);
         if (data && vt && g_answerName.load(std::memory_order_acquire)) return data + TX_NAMEOBJ;
+    }
+    if (key == VAULT_KEY) {
+        g_nameReqs.fetch_add(1, std::memory_order_relaxed);
+        if (data && vt && g_answerVault.load(std::memory_order_acquire)) return data + TX_NAMEOBJ;
     }
     const uptr res = reinterpret_cast<ResolveFn>(g_origResolve.load(std::memory_order_acquire))(ctx, key, flag, out);
     if (vt == 0) Learn(res);
@@ -298,6 +302,7 @@ bool TextInstall(uptr image, uptr clone) {
 
 void TextRemove() {
     g_answerName.store(false);
+    g_answerVault.store(false);
     g_songsOn.store(false);
     if (!g_hooksOn.exchange(false)) return;
     int restored = 0;
@@ -343,6 +348,7 @@ void TextSetSong(const std::string& title, const std::string& artist) {
 }
 
 void TextAnswerName(bool on) { g_answerName.store(on); }
+void TextAnswerVault(bool on) { g_answerVault.store(on); }
 u32 TextNameKey() { return g_nk ? g_nk : Joaat("vi_spotify_station"); }
 u64 TextNameRequests() { return g_nameReqs.load(); }
 u64 TextSongRequestsTuned() { return g_songReqsTuned.load(); }
